@@ -55,10 +55,10 @@ final class Alerts {
    target=w.target(now);
    body=target>0?state+" · до "+ScheduleWindow.time(w.end):state+" за графіком";
    if(w.state==Schedule.UNKNOWN)body="Немає даних для цієї підчерги";
-   detail=body+(target>0?"\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock):"");
-   if(w.state!=Schedule.UNKNOWN)detail+="\nПоточний інтервал: "+ScheduleWindow.range(w.start,w.end);
-   detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":"Далі: "+Schedule.name(w.next)+" · "+ScheduleWindow.range(w.end,w.nextEnd));
-   detail+="\nЗа графіком · перевірено "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"));
+   detail=state+(w.state!=Schedule.UNKNOWN?" · "+ScheduleWindow.range(w.start,w.end):"");
+   if(target>0)detail+="\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock);
+   detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":(w.next==Schedule.ON?"Далі світло є":w.next==Schedule.OFF?"Далі без світла":"Далі можливе відключення")+" · "+ScheduleWindow.range(w.end,w.nextEnd));
+   detail+="\nЗа графіком · "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));
    nextRefresh=Math.min(fetched+Reliability.FRESH+1000,ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000);
    if(target>0)nextRefresh=Math.min(nextRefresh,target+1000);
   }else{body="suspended".equals(freshness)?"Планові графіки не діють":"Немає актуального графіка";detail=body+"\nВідкрий застосунок, щоб перевірити оновлення.";if("suspended".equals(freshness))nextRefresh=fetched+Reliability.FRESH+1000;}
