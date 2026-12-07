@@ -11,6 +11,10 @@ public class ScheduleTest {
  assert Schedule.half("unknown",0)==Schedule.UNKNOWN;
  assert Schedule.time(48).equals("24:00");
  assert Schedule.day("1794866400").equals(LocalDate.of(2026,11,17));
- System.out.println("Schedule logic: 9 assertions passed");
+ for(int a=0;a<4;a++)for(int b=0;b<4;b++){String pair="s"+a+b;assert Schedule.half(pair,0)==a;assert Schedule.half(pair,1)==b;}
+ assert Schedule.half("s29",0)==Schedule.UNKNOWN;
+ assert Schedule.half(null,0)==Schedule.UNKNOWN;
+ assert Schedule.half("s11",2)==Schedule.UNKNOWN;
+ System.out.println("Schedule logic: 44 assertions passed");
  }
 }
