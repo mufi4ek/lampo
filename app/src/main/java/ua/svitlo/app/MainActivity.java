@@ -300,14 +300,49 @@ public class MainActivity extends Activity {
   if(addresses.length()>0)add(l,sc,6);else add(l,text("Немає збережених місць",14,DIM,false),14);
   add(l,sheetButton("+  Додати місце",true,()->{d[0].dismiss();addLocation();}),14);
  });}
- private void placeCarousel(){
-  LinearLayout heading=row();weighted(heading,text("Мої місця",15,TEXT,true),0);TextView manage=text("Усі ›",13,AMBER,true);manage.setPadding(dp(12),dp(10),0,dp(10));manage.setOnClickListener(v->manageAddresses());heading.addView(manage,new LinearLayout.LayoutParams(-2,-2));add(root,heading,8);
-  HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);sc.setClipToPadding(false);LinearLayout cards=row();sc.addView(cards,new android.widget.FrameLayout.LayoutParams(-2,-2));final View[] active={null};
-  for(int i=0;i<addresses.length();i++){final int n=i;JSONObject a=addresses.optJSONObject(i);if(a==null)continue;boolean chosen=i==selected;LinearLayout card=column();card.setGravity(Gravity.CENTER);card.setPadding(dp(10),dp(9),dp(10),dp(9));card.setBackground(placeBackground(chosen));LinearLayout top=row();top.setGravity(Gravity.CENTER);fixed(top,new Glyph(placeIcon(a),placeColor(a)),35,35,0);if(a.optBoolean("pinned",false))fixed(top,new Glyph("bookmark",AMBER),16,20,4);centerAdd(card,top,-1,-2,0);
-   TextView title=text(placeName(a),15,TEXT,true);title.setGravity(Gravity.CENTER);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);centerAdd(card,title,-1,-2,6);
-   TextView sub=text("Підчерга "+a.optString("group").replace("GPV",""),12,DIM,false);sub.setGravity(Gravity.CENTER);centerAdd(card,sub,-1,-2,3);card.setContentDescription(placeName(a)+", "+placeDetail(a)+(a.optBoolean("pinned",false)?", основне":"")+(chosen?", обрано":""));card.setOnClickListener(v->selectAddress(n));card.setOnLongClickListener(v->{placeActions(n);return true;});fixed(cards,card,136,108,i==0?0:9);if(chosen)active[0]=card;
+ private String shortAddress(JSONObject a){
+  if(a.optBoolean("groupOnly",false))return "";
+  String street=a.optString("street","").trim(),house=a.optString("house","").trim();
+  String address=a.optString("address","").trim();
+  if(street.isEmpty()){
+   String[] parts=address.split(",\\s*");
+   if(parts.length>=3){street=parts[parts.length-2].trim();house=parts[parts.length-1].trim();}
+   else if(parts.length==2){street=parts[0].trim();house=parts[1].trim();}
+   else street=address;
   }
-  LinearLayout plus=column();plus.setGravity(Gravity.CENTER);plus.setBackground(placeBackground(false));centerAdd(plus,new Glyph("plus",AMBER),30,30,0);TextView label=text("Додати",13,AMBER,true);label.setGravity(Gravity.CENTER);centerAdd(plus,label,-1,-2,5);plus.setOnClickListener(v->addLocation());fixed(cards,plus,82,108,9);add(root,sc,4);if(active[0]!=null)sc.post(()->sc.scrollTo(Math.max(0,active[0].getLeft()-(sc.getWidth()-active[0].getWidth())/2),0));
+  street=street.replaceFirst("(?iu)^(вулиця|вул\\.?|провулок|пров\\.?|проспект|просп\\.?)\\s+","");
+  return (street+(house.isEmpty()?"":", "+house)).trim();
+ }
+ private String compactPlaceName(JSONObject a){
+  String name=a.optString("name","").trim();if(!name.isEmpty())return name;
+  String address=shortAddress(a);return address.isEmpty()?placeName(a):address;
+ }
+ private String compactPlaceDetail(JSONObject a){
+  String address=shortAddress(a),g=a.optString("group").replace("GPV","");
+  return address.isEmpty()?"Підчерга "+g:address+" · "+g;
+ }
+ private void placeCarousel(){
+  LinearLayout heading=row();weighted(heading,text("Мої місця",15,TEXT,true),0);
+  TextView manage=text("Усі ›",13,AMBER,true);manage.setPadding(dp(12),dp(5),0,dp(5));manage.setOnClickListener(v->manageAddresses());heading.addView(manage,new LinearLayout.LayoutParams(-2,-2));add(root,heading,6);
+  HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);sc.setClipToPadding(false);LinearLayout cards=row();sc.addView(cards,new FrameLayout.LayoutParams(-2,-2));final View[] active={null};
+  for(int i=0;i<addresses.length();i++){
+   final int n=i;JSONObject a=addresses.optJSONObject(i);if(a==null)continue;boolean chosen=i==selected;
+   FrameLayout card=new FrameLayout(this);card.setBackground(placeBackground(chosen));
+   LinearLayout content=row();content.setPadding(dp(9),dp(8),dp(a.optBoolean("pinned",false)?21:9),dp(8));
+   fixed(content,new Glyph(placeIcon(a),placeColor(a)),25,25,0);
+   LinearLayout labels=column();
+   TextView title=text(compactPlaceName(a),14,TEXT,true);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);add(labels,title,0);
+   TextView sub=text(compactPlaceDetail(a),11,DIM,false);sub.setMaxLines(2);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);add(labels,sub,2);
+   weighted(content,labels,7);card.addView(content,new FrameLayout.LayoutParams(-1,-1));
+   if(a.optBoolean("pinned",false)){
+    Glyph pin=new Glyph("pushpin",AMBER);FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(dp(15),dp(15),Gravity.TOP|Gravity.RIGHT);pp.topMargin=dp(6);pp.rightMargin=dp(6);card.addView(pin,pp);
+   }
+   card.setContentDescription(placeName(a)+", "+placeDetail(a)+(a.optBoolean("pinned",false)?", основне":"")+(chosen?", обрано":""));
+   card.setOnClickListener(v->selectAddress(n));card.setOnLongClickListener(v->{placeActions(n);return true;});
+   fixed(cards,card,156,66,i==0?0:7);if(chosen)active[0]=card;
+  }
+  LinearLayout plus=column();plus.setGravity(Gravity.CENTER);plus.setBackground(placeBackground(false));centerAdd(plus,new Glyph("plus",AMBER),23,23,0);TextView label=text("Додати",11,AMBER,true);label.setGravity(Gravity.CENTER);centerAdd(plus,label,-1,-2,2);plus.setOnClickListener(v->addLocation());fixed(cards,plus,62,66,7);
+  add(root,sc,4);if(active[0]!=null)sc.post(()->sc.scrollTo(Math.max(0,active[0].getLeft()-(sc.getWidth()-active[0].getWidth())/2),0));
  }
  private void removeAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;final Dialog[] d=new Dialog[1];d[0]=sheet("Видалити місце?",a.optString("address"),l->{add(l,sheetButton("Видалити",false,()->{d[0].dismiss();addresses.remove(i);if(addresses.length()==0){selected=-1;group="";persist();render();}else selectAddress(i==selected?Math.min(i,addresses.length()-1):Math.max(0,selected-(i<selected?1:0)));}),14);add(l,sheetButton("Скасувати",false,()->d[0].dismiss()),8);});}
  private void saveLocation(String label,String g,boolean groupOnly,String city,String street,String house,JSONObject response){
@@ -376,6 +411,7 @@ public class MainActivity extends Activity {
     case "car":c.drawRoundRect(5,21,43,36,5,5,p);path(c,10,21,15,10,33,10,38,21);c.drawCircle(13,38,4,p);c.drawCircle(35,38,4,p);line(c,10,27,15,27);line(c,33,27,38,27);break;
     case "star":path(c,24,4,30,17,44,19,34,29,36,43,24,36,12,43,14,29,4,19,18,17,24,4);break;
     case "bookmark":path(c,13,6,35,6,35,42,24,34,13,42,13,6);break;
+    case "pushpin":{c.save();c.rotate(40,24,24);path(c,15,5,33,5,33,9,29,12,29,24,35,29,35,32,13,32,13,29,19,24,19,12,15,9,15,5);line(c,24,32,24,45);c.restore();break;}
     case "swap":path(c,6,16,39,16,31,8);path(c,39,32,6,32,14,40);break;
     case "clock":c.drawCircle(24,24,18,p);path(c,24,12,24,24,32,29);break;
     case "zap":path(c,27,4,9,27,23,27,20,44,39,20,25,20,27,4);break;
@@ -394,7 +430,23 @@ public class MainActivity extends Activity {
   EditText token=new EditText(this);token.setSingleLine(true);token.setTextColor(TEXT);token.setHintTextColor(DIM);token.setHint("Ключ доступу");token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setText(prefs.getString("apiToken",""));add(l,token,12);
   add(l,sheetButton("Зберегти",true,()->{String value=token.getText().toString().trim();if(!value.isEmpty()&&!value.matches("[A-Za-z0-9_-]{32,128}")){token.setError("Некоректний ключ");return;}prefs.edit().putString("apiToken",value).putString("cacheBase",LAMPO_API).apply();Alerts.configure(this,true);d[0].dismiss();lastAttempt=0;refresh(false,false);}),12);
  });}
- private void fullSchedule(){sheet("Повний графік",regionName(region),body->{LinearLayout l=column();for(int day=0;day<2;day++){LocalDate date=LocalDate.now(Schedule.ZONE).plusDays(day);int[] a=slots(date);add(l,text((day==0?"Сьогодні · ":"Завтра · ")+date.format(DateTimeFormatter.ofPattern("dd.MM")),18,TEXT,true),12);if(!hasSlots(a)){add(l,text("Графік недоступний",14,DIM,false),8);continue;}for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;LinearLayout line=row();line.setPadding(dp(12),dp(9),dp(12),dp(9));line.setBackground(shape(tint(a[i]),12));fixed(line,new Glyph("dot",color(a[i])),22,24,0);weighted(line,text(shortState(a[i]),16,TEXT,true),8);line.addView(text(Schedule.time(i)+"–"+Schedule.time(j),16,DIM,false));add(l,line,6);i=j;}}ScrollView sc=new ScrollView(this);sc.addView(l);body.addView(sc,new LinearLayout.LayoutParams(-1,dp(330)));});}
+ private void todaySchedule(LocalDate day,int[] values,int current){
+  LinearLayout timeline=panel();timeline.setPadding(dp(12),dp(10),dp(12),dp(10));
+  LinearLayout heading=row();weighted(heading,text("Сьогодні · "+day.format(DateTimeFormatter.ofPattern("dd.MM")),16,TEXT,true),0);
+  TextView reload=text(busy?"Оновлення…":"↻ Оновити",13,AMBER,true);reload.setPadding(dp(8),dp(6),0,dp(6));reload.setOnClickListener(v->refresh(true,false));heading.addView(reload,new LinearLayout.LayoutParams(-2,-2));add(timeline,heading,0);
+  if(!hasSlots(values)){add(timeline,text("Графік недоступний",14,DIM,false),9);add(root,timeline,12);return;}
+  for(int i=0;i<48;){
+   int j=i+1;while(j<48&&values[j]==values[i])j++;
+   boolean active=i<=current&&current<j;LinearLayout item=row();fixed(item,new Glyph("dot",color(values[i])),22,28,0);
+   LinearLayout band=row();band.setPadding(dp(9),dp(8),dp(9),dp(8));
+   GradientDrawable bg=shape(values[i]==Schedule.ON?0xff22362e:values[i]==Schedule.MAYBE?0xff373021:values[i]==Schedule.OFF?0xff39262a:0xff292a30,11);
+   if(active)bg.setStroke(dp(1),color(values[i]));band.setBackground(bg);
+   TextView label=text(shortState(values[i]),14,TEXT,true);band.addView(label,new LinearLayout.LayoutParams(-2,-2));
+   TextView times=text(Schedule.time(i)+"–"+Schedule.time(j),14,DIM,false);times.setGravity(Gravity.END);weighted(band,times,5);weighted(item,band,4);
+   item.setContentDescription(shortState(values[i])+", "+Schedule.time(i)+"–"+Schedule.time(j)+(active?", зараз":""));add(timeline,item,6);i=j;
+  }
+  add(root,timeline,12);
+ }
  private LinearLayout mini(String icon,String title,String subtitle,int state){LinearLayout l=row();l.setPadding(dp(10),dp(12),dp(10),dp(12));l.setMinimumHeight(dp(84));l.setBackground(shape(tint(state),18));fixed(l,new Glyph(icon,color(state)),29,29,0);LinearLayout t=column();add(t,text(title,17,TEXT,true),0);if(!subtitle.isEmpty())add(t,text(subtitle,13,DIM,false),4);weighted(l,t,8);return l;}
  private void meta(String kind,String value,int gap){LinearLayout r=row();fixed(r,new Glyph(kind,DIM),19,19,0);TextView t=text(value,12,DIM,false);weighted(r,t,9);add(root,r,gap);}
  private void render(){
@@ -413,11 +465,11 @@ public class MainActivity extends Activity {
   String headline=state==Schedule.ON?"Зараз світло є":state==Schedule.OFF?"Зараз немає\nсвітла":state==Schedule.MAYBE?"Можливе\nвідключення":"Графік\nнедоступний";
   LinearLayout hero=column();hero.setGravity(Gravity.CENTER);hero.setPadding(dp(14),dp(18),dp(14),dp(18));hero.setMinimumHeight(dp(172));hero.setBackground(state==Schedule.ON?gradient(0xff244c32,0xff13241c,22):state==Schedule.OFF?gradient(0xff54272b,0xff28191d,22):state==Schedule.MAYBE?gradient(0xff514126,0xff29241b,22):gradient(0xff30323a,0xff1d1f24,22));centerAdd(hero,new Glyph(state==Schedule.OFF?"off":state==Schedule.UNKNOWN?"info":"bulb",color(state)),62,62,0);TextView status=text(headline,30,TEXT,true);status.setGravity(Gravity.CENTER);centerAdd(hero,status,-1,-2,10);TextView qualifier=text("За графіком оператора",11,DIM,false);qualifier.setGravity(Gravity.CENTER);centerAdd(hero,qualifier,-1,-2,6);decorateHero(hero);
   if(state!=Schedule.UNKNOWN){LinearLayout pair=row();int next=to<96?a[to]:Schedule.UNKNOWN;int nextEnd=Math.min(96,to+1);while(nextEnd<96&&a[nextEnd]==next)nextEnd++;String limit=to<96&&next!=Schedule.UNKNOWN?"До "+until(to):"До кінця даних";weighted(pair,mini("clock",limit,range(from,to),state),0);weighted(pair,mini("zap",next==Schedule.UNKNOWN?"Далі невідомо":"Потім "+shortState(next).toLowerCase(java.util.Locale.ROOT),next==Schedule.UNKNOWN?"":range(to,nextEnd),next),9);for(int p=0;p<pair.getChildCount();p++){View v=pair.getChildAt(p);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();lp.height=-1;v.setLayoutParams(lp);}pair.setGravity(Gravity.TOP);add(root,pair,10);
-   LinearLayout timeline=panel();timeline.setPadding(dp(12),dp(10),dp(12),dp(10));int i=from;for(int k=0;k<3&&i<96;k++){int j=i+1;while(j<96&&a[j]==a[i])j++;LinearLayout item=row();fixed(item,new Glyph("dot",color(a[i])),26,32,0);LinearLayout band=row();band.setPadding(dp(11),dp(9),dp(9),dp(9));band.setBackground(shape(a[i]==Schedule.ON?0xff22362e:a[i]==Schedule.MAYBE?0xff373021:0xff292a30,12));TextView label=text(shortState(a[i]),16,TEXT,true);band.addView(label,new LinearLayout.LayoutParams(-2,-2));TextView times=text(range(i,j),15,DIM,false);times.setGravity(Gravity.END);weighted(band,times,8);weighted(item,band,4);add(timeline,item,k==0?0:7);i=j;}timeline.setContentDescription("Переглянути повний графік");timeline.setOnClickListener(v->fullSchedule());add(root,timeline,12);
-  }else {add(root,action("Переглянути повний графік",this::fullSchedule),12);add(root,action(busy?"Оновлюється…":"Оновити графік",()->refresh(true,false)),8);}
+  }
+  todaySchedule(now.toLocalDate(),Arrays.copyOf(a,48),idx);
   JSONObject f=fact();String updated=f==null?"":f.optString("update","");meta("cloud","Оператор оновив: "+(updated.isEmpty()?"невідомо":updated),14);meta("phone","Локально збережено: "+(fetched==0?"ще немає даних":Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))),4);
   if(fetched>0&&((System.currentTimeMillis()-fetched)>1800000||providerOld(updated)))add(root,text("Дані можуть бути застарілими",12,AMBER,false),5);JSONObject st=data==null?null:data.optJSONObject("lastUpdateStatus");if(st!=null&&"error".equalsIgnoreCase(st.optString("status")))add(root,text("Джерело повідомляє про помилку оновлення",12,AMBER,false),5);if(!message.isEmpty())add(root,text(message,12,AMBER,false),5);JSONObject notice=data==null?null:data.optJSONObject("attention");if(notice!=null&&!notice.optString("text","").trim().isEmpty()){TextView warn=text("Повідомлення ДТЕК ›",12,AMBER,true);warn.setPadding(0,dp(7),0,dp(7));warn.setOnClickListener(v->sheet("Повідомлення ДТЕК",notice.optString("text"),l->{}));add(root,warn,4);}
-  LinearLayout footer=row();TextView full=text("Повний графік ›",12,DIM,true);full.setPadding(0,dp(10),0,dp(10));full.setOnClickListener(v->fullSchedule());weighted(footer,full,0);TextView reload=text(busy?"Оновлення…":"↻ Оновити",12,DIM,true);reload.setPadding(dp(8),dp(10),0,dp(10));reload.setOnClickListener(v->refresh(true,false));footer.addView(reload,new LinearLayout.LayoutParams(-2,-2));add(root,footer,0);scroll.post(()->scroll.scrollTo(0,old));
+  scroll.post(()->scroll.scrollTo(0,old));
  }
  private boolean providerOld(String s){try{return Duration.between(LocalDateTime.parse(s,DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm")).atZone(Schedule.ZONE),ZonedDateTime.now(Schedule.ZONE)).toHours()>24;}catch(Exception e){return true;}}
  private static final String OE="https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/";
