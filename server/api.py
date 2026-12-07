@@ -62,14 +62,14 @@ async def refresh(session,region,op):
         except Exception as exc:
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # DTEK and CEK: keep their explicit operator feeds; never substitute YASNO.
-    if region not in DTEK and region != "cek" and not candidates:
+    if region not in DTEK and region != "cek" and not any(has_today(d,now) and timestamp(d)>0 and timestamp(d)<=now.timestamp()+300 and should_replace(previous,d,now) for d in candidates):
         for src in op.sources:
             if isinstance(src,AddressSource):
                 continue
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
                 data=normalize(region,result,op.name+" · "+src.name,now)
-                if has_today(data,now) and timestamp(data):
+                if has_today(data,now) and timestamp(data) and timestamp(data)<=now.timestamp()+300 and should_replace(previous,data,now):
                     data["sourceKind"]="operator"
                     candidates.append(data)
                     break
