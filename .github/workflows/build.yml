@@ -20,9 +20,22 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Build permanently signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}
+          LAMPO_STORE_PASSWORD: ${{ secrets.LAMPO_STORE_PASSWORD }}
+          LAMPO_KEY_PASSWORD: ${{ secrets.LAMPO_KEY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$KEYSTORE_BASE64" && test -n "$LAMPO_STORE_PASSWORD" && test -n "$LAMPO_KEY_PASSWORD" || { echo "Configure Lampo signing secrets"; exit 1; }
+          umask 077
+          export LAMPO_KEYSTORE_PATH="$RUNNER_TEMP/lampo-release.jks"
+          trap 'rm -f "$LAMPO_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$LAMPO_KEYSTORE_PATH"
+          gradle --no-daemon :app:assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Lampo-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
