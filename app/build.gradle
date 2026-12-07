@@ -1,9 +1,25 @@
 plugins { id 'com.android.application'; id 'com.google.gms.google-services' }
 android {
+ def signingFile = System.getenv('LAMPO_KEYSTORE_PATH')
+ signingConfigs {
+  if (signingFile) {
+   release {
+    storeFile file(signingFile)
+    storePassword System.getenv('LAMPO_STORE_PASSWORD')
+    keyAlias 'lampo'
+    keyPassword System.getenv('LAMPO_KEY_PASSWORD')
+   }
+  }
+ }
+ buildTypes {
+  release {
+   if (signingFile) signingConfig signingConfigs.release
+  }
+ }
  namespace 'ua.svitlo.app'
  compileSdk 35
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 4; versionName '0.4.0' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 5; versionName '0.5.0' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
-dependencies { implementation platform('com.google.firebase:firebase-bom:34.0.0'); implementation 'com.google.firebase:firebase-messaging' }
+dependencies { implementation platform('com.google.firebase:firebase-bom:34.0.0'); implementation 'com.google.firebase:firebase-messaging'; implementation 'com.google.firebase:firebase-appcheck-playintegrity' }
