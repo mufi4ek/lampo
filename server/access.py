@@ -1,5 +1,6 @@
 """Private beta device tokens and optional Firebase App Check enforcement."""
-import argparse, hashlib, os, secrets, sqlite3, time, re, asyncio
+import argparse, hashlib, os, secrets, sqlite3, time, re, asyncio, logging
+LOG=logging.getLogger('lampo.appcheck')
 from pathlib import Path
 from collections import OrderedDict
 
@@ -34,13 +35,21 @@ class Limits:
         while len(self.rows)>self.max_entries:self.rows.popitem(last=False)
         return count<limit
 class AppCheck:
-    def __init__(self):self.keys=None;self.lock=asyncio.Lock()
+    def __init__(self):self.keys=None;self.lock=asyncio.Lock();self.last_diagnostics={}
+    def diagnostic(self,reason):
+        if os.environ.get('LAMPO_AUTH_DIAGNOSTICS','0')!='1':return
+        now=time.monotonic()
+        if now-self.last_diagnostics.get(reason,-1000)>=10:
+            self.last_diagnostics[reason]=now
+            LOG.warning('App Check: %s',reason)
     async def verify(self,token):
-        if not token or len(token)>8192:return False
+        if not token or len(token)>8192:
+            self.diagnostic('missing token' if not token else 'oversized token');return False
         try:
             import jwt
             header=jwt.get_unverified_header(token)
-            if header.get("alg")!="RS256" or header.get("typ")!="JWT":return False
+            if header.get("alg")!="RS256" or header.get("typ")!="JWT":
+                self.diagnostic("invalid JWT header");return False
             if self.keys is None:
                 self.keys=jwt.PyJWKClient("https://firebaseappcheck.googleapis.com/v1/jwks",cache_jwk_set=True,lifespan=3600,timeout=5)
             async with self.lock:
@@ -48,8 +57,11 @@ class AppCheck:
             claims=jwt.decode(token,key.key,algorithms=["RS256"],audience="projects/"+PROJECT,
                               issuer="https://firebaseappcheck.googleapis.com/"+PROJECT,
                               options={"require":["exp","iss","aud","sub","iat"]})
-            return claims["sub"]==APP
-        except Exception:return False
+            valid=claims["sub"]==APP
+            self.diagnostic("verified" if valid else "wrong app ID")
+            return valid
+        except Exception as exc:
+            self.diagnostic("verification failed: "+type(exc).__name__);return False
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--db",default=os.path.join(os.environ.get("LAMPA_CACHE","/var/lib/lampo"),"access.sqlite3"))
