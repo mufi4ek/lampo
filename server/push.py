@@ -1,5 +1,5 @@
 """Optional FCM sender. Only region/group/preferences and opaque device tokens are stored."""
-import asyncio, hashlib, json, logging, os, re, sqlite3, time
+import asyncio, hashlib, hmac, json, logging, os, re, sqlite3, time
 from datetime import datetime, timedelta
 from normalize import KYIV, timestamp, has_today
 from aiohttp import web
@@ -18,7 +18,7 @@ def slots(data,group,date):
     return result
 def notice(data):
     a=data.get("attention")
-    return str(a.get("text","")).strip()[:1500] if isinstance(a,dict) else ""
+    return str(a.get("text","")).strip() if isinstance(a,dict) else ""
 def emergency(s):
     t=s.lower()
     return any(x in t for x in ("екстрен","аварійн","аварію","аварія")) and any(x in t for x in ("відключ","графіки не діють","знеструм"))
@@ -34,21 +34,21 @@ def events(data,old,p,now):
     if not data or not data.get("lastUpdateStatus",{}).get("ok") or not has_today(data,now):return
     t=notice(data)
     if p["emergency"] and emergency(t):
-        yield ("emergency",t,"Повідомлення оператора",t,1800)
+        yield ("emergency",hashlib.sha256(t.encode()).hexdigest(),"Повідомлення оператора",t[:700],1800)
     if p["changes"] and old and timestamp(old)>0 and changed(old,data,group,now):
         yield ("change",str(int(timestamp(data)*1000)),"Графік змінився","Перевір оновлені години у Лампо.",1800)
-    if not p["before"]:return
-    last="0"
+    last=slots(data,group,now.date()-timedelta(days=1))[-1]
     for day in range(2):
         date=now.date()+timedelta(days=day)
         for i,state in enumerate(slots(data,group,date)):
-            start=state=="2" and last!="2"
+            kind="before" if state=="2" and last not in ("0","2") else "restore" if state=="1" and last=="2" else None
             last=state
-            if not start:continue
+            if not kind or not p.get(kind,False):continue
             outage=datetime.combine(date,datetime.min.time(),KYIV)+timedelta(minutes=i*30)
             seconds=int((outage-now).total_seconds())
-            if 0<seconds<=p["minutes"]*60:
-                yield ("before",str(int(outage.timestamp()*1000)),"Скоро відключення світла","За графіком — о "+outage.strftime("%H:%M"),seconds)
+            lead=p.get("restoreMinutes",15) if kind=="restore" else p["minutes"]
+            if 0<seconds<=lead*60:
+                yield (kind,str(int(outage.timestamp()*1000)),"Скоро увімкнення світла" if kind=="restore" else "Скоро відключення світла","За графіком — о "+outage.strftime("%H:%M"),seconds)
 class Push:
     def __init__(self,path,read,regions):
         self.read=read;self.regions=set(regions);self.db=sqlite3.connect(path)
@@ -57,6 +57,8 @@ class Push:
         CREATE TABLE IF NOT EXISTS sent(device TEXT NOT NULL,event TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(device,event));
         CREATE TABLE IF NOT EXISTS snapshots(region TEXT PRIMARY KEY,data TEXT NOT NULL);
         """)
+        self.db.execute("CREATE TABLE IF NOT EXISTS device_secrets(id TEXT PRIMARY KEY,hash TEXT NOT NULL)")
+        self.db.commit()
         self.credentials=None;self.project=None
         filename=os.environ.get("GOOGLE_APPLICATION_CREDENTIALS","")
         if filename:
@@ -68,19 +70,25 @@ class Push:
     async def register(self,request):
         try:
             body=await request.json()
-            device=body["device"];token=body["token"];prefs=body["subscriptions"]
+            device=body["device"];token=body["token"];prefs=body["subscriptions"];secret=body["secret"]
+            if not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",secret):raise ValueError()
             if not isinstance(device,str) or not re.fullmatch(r"[a-f0-9-]{36}",device):raise ValueError()
             if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_:\-.]{20,4096}",token):raise ValueError()
             if not isinstance(prefs,list) or len(prefs)>50:raise ValueError()
             clean=[]
             for p in prefs:
                 if p["region"] not in self.regions or not GROUP.fullmatch(p["group"]):raise ValueError()
-                clean.append({"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,"minutes":30 if p.get("minutes")==30 else 15})
+                clean.append({"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,"minutes":30 if p.get("minutes")==30 else 15,"restore":p.get("restore") is True,"restoreMinutes":30 if p.get("restoreMinutes")==30 else 15})
         except (ValueError,KeyError,TypeError,AttributeError):
             return web.json_response({"error":"Invalid registration"},status=400)
         if not self.credentials:return web.json_response({"error":"Push not configured"},status=503)
+        hashed=hashlib.sha256(secret.encode()).hexdigest()
         with self.db:
-            self.db.execute("DELETE FROM devices WHERE token=? AND id!=?",(token,device))
+            existing=self.db.execute("SELECT hash FROM device_secrets WHERE id=?",(device,)).fetchone()
+            if existing and not hmac.compare_digest(existing[0],hashed):return web.json_response({"error":"Forbidden"},status=403)
+            other=self.db.execute("SELECT id FROM devices WHERE token=? AND id!=?",(token,device)).fetchone()
+            if other:return web.json_response({"error":"Token already registered"},status=409)
+            self.db.execute("INSERT OR IGNORE INTO device_secrets VALUES(?,?)",(device,hashed))
             if clean:self.db.execute("INSERT INTO devices VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,prefs=excluded.prefs,updated=excluded.updated",(device,token,json.dumps(clean),int(time.time())))
             else:self.db.execute("DELETE FROM devices WHERE id=?",(device,))
         return web.json_response({"ok":True})
