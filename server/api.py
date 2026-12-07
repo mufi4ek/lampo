@@ -15,6 +15,7 @@ from ua_outages.http import new_session, CachingFetcher, ResponseCache, Throttle
 from normalize import normalize, has_today, should_replace, timestamp
 from feeds import FEEDS, DTEK, fetch_mirror
 from push import Push
+from access import Devices, Limits, AppCheck
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
 OPS = {ALIASES.get(op.id,op.id):op for op in OPERATORS}
@@ -185,22 +186,46 @@ async def lifecycle(app):
             push_task.cancel()
             await asyncio.gather(task,push_task,return_exceptions=True)
             app["push"].db.close()
+            app["devices"].db.close()
 
 @web.middleware
 async def access_control(request,handler):
-    # Health reveals no schedule or address data. All other routes fail closed.
     if request.path=="/health":
         return await handler(request)
-    secret=os.environ.get("LAMPO_API_TOKEN","")
-    if len(secret)<32:
-        return reply({"error":"API access is not configured"},503,{"Cache-Control":"no-store"})
+    limits=request.app["limits"]
+    # Only trust the reverse proxy's overwritten header on the loopback listener.
+    peer=request.remote or "unknown"
+    ip=request.headers.get("X-Real-IP",peer)[:64] if peer in ("127.0.0.1","::1") else peer
+    def deny(code,message):
+        return reply({"error":message},code,{"Cache-Control":"no-store",**({"Retry-After":"60"} if code==429 else {})})
+    if not limits.allow(("ip",ip),240,60):
+        return deny(429,"Too many requests")
     auth=request.headers.get("Authorization","")
-    expected="Bearer "+secret
-    if not hmac.compare_digest(auth.encode("utf-8"),expected.encode("utf-8")):
-        return reply({"error":"Unauthorized"},401,{"WWW-Authenticate":"Bearer","Cache-Control":"no-store"})
+    token=auth[7:] if auth.startswith("Bearer ") else ""
+    device=request.app["devices"].verify(token)
+    secret=os.environ.get("LAMPO_API_TOKEN","")
+    legacy=os.environ.get("LAMPO_ALLOW_LEGACY","1")=="1" and len(secret)>=32 and hmac.compare_digest(token.encode(),secret.encode())
+    mode=os.environ.get("LAMPO_APP_CHECK_MODE","off")
+    attested=False
+    if mode in ("required","either"):
+        attested=await request.app["app_check"].verify(request.headers.get("X-Firebase-AppCheck",""))
+    if mode=="required":
+        if not attested:return deny(401,"App verification required")
+    elif mode=="either":
+        if not (device or legacy or attested):return deny(401,"Unauthorized")
+    elif not (device or legacy):
+        return deny(401,"Unauthorized")
+    identity=device or ("legacy:"+ip if legacy else "app:"+ip)
+    request["device_identity"]=device
+    if not limits.allow(("device",identity),60,60):
+        return deny(429,"Too many requests")
+    if request.path=="/address" and not limits.allow(("address",identity),12,60):
+        return deny(429,"Too many address requests")
+    if request.path=="/push/register" and not limits.allow(("push",identity),10,60):
+        return deny(429,"Too many registrations")
     response=await handler(request)
     response.headers["Cache-Control"]="private, no-store"
-    response.headers["Vary"]="Authorization"
+    response.headers["Vary"]="Authorization, X-Firebase-AppCheck"
     return response
 
 def create_app():
@@ -208,6 +233,9 @@ def create_app():
     app["address_cache"]=ResponseCache(ttl=300,max_bytes=4*1024*1024,max_entries=512)
     app["throttles"]={o.id:Throttle(o.lookup.request_gap) for o in OPS.values() if o.lookup}
     app["address_gate"]=asyncio.Semaphore(2)
+    app["devices"]=Devices(CACHE/"access.sqlite3")
+    app["limits"]=Limits()
+    app["app_check"]=AppCheck()
     app["push"]=Push(CACHE/"push.sqlite3",read,OPS)
     app.router.add_post("/push/register",app["push"].register)
     app.cleanup_ctx.append(lifecycle)
