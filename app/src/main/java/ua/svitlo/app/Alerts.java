@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream;
 
 final class Alerts {
  static final int PERIODIC=4101, NOW=4102, ALARM=4103;
- static final String API="https://lampo.pp.ua/api/";
+ static final String API="https://api.lampo.pp.ua/";
  static final String CHANNEL="lampo_schedule_v1";
  static final long MINUTE=60000L;
  static SharedPreferences settings(Context c){return c.getSharedPreferences("lampa",Context.MODE_PRIVATE);}
