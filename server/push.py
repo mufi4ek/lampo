@@ -2,6 +2,7 @@
 import asyncio, hashlib, hmac, json, logging, os, re, sqlite3, time
 from datetime import datetime, timedelta
 from normalize import KYIV, timestamp, has_today
+from reliability import suspension, revision
 from aiohttp import web
 
 LOG=logging.getLogger("lampo.push")
@@ -37,6 +38,7 @@ def events(data,old,p,now):
         yield ("emergency",hashlib.sha256(t.encode()).hexdigest(),"Повідомлення оператора",t[:700],1800)
     if p["changes"] and old and timestamp(old)>0 and changed(old,data,group,now):
         yield ("change",str(int(timestamp(data)*1000)),"Графік змінився","Перевір оновлені години у Лампо.",1800)
+    if suspension(data):return
     last=slots(data,group,now.date()-timedelta(days=1))[-1]
     for day in range(2):
         date=now.date()+timedelta(days=day)
@@ -78,7 +80,7 @@ class Push:
             clean=[]
             for p in prefs:
                 if p["region"] not in self.regions or not GROUP.fullmatch(p["group"]):raise ValueError()
-                clean.append({"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,"minutes":30 if p.get("minutes")==30 else 15,"restore":p.get("restore") is True,"restoreMinutes":30 if p.get("restoreMinutes")==30 else 15})
+                clean.append({"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,"minutes":30 if p.get("minutes")==30 else 15,"restore":p.get("restore") is True,"restoreMinutes":30 if p.get("restoreMinutes")==30 else 15,"refresh":p.get("refresh") is True})
         except (ValueError,KeyError,TypeError,AttributeError):
             return web.json_response({"error":"Invalid registration"},status=400)
         if not self.credentials:return web.json_response({"error":"Push not configured"},status=503)
@@ -96,7 +98,7 @@ class Push:
         if not self.credentials.valid:
             from google.auth.transport.requests import Request
             await asyncio.to_thread(self.credentials.refresh,Request())
-        payload={"message":{"token":token,"data":data,"android":{"priority":"HIGH","ttl":f"{max(1,min(1800,ttl))}s","restricted_package_name":"ua.lampa.app"}}}
+        payload={"message":{"token":token,"data":data,"android":{"priority":"NORMAL" if data.get("kind")=="revision" else "HIGH","ttl":f"{max(1,min(1800,ttl))}s","restricted_package_name":"ua.lampa.app"}}}
         url=f"https://fcm.googleapis.com/v1/projects/{self.project}/messages:send"
         async with session.post(url,json=payload,headers={"Authorization":"Bearer "+self.credentials.token},timeout=15) as r:
             if r.status==200:return True
@@ -116,6 +118,7 @@ class Push:
         with self.db:
             self.db.execute("DELETE FROM devices WHERE updated<?",(epoch-TTL,))
             self.db.execute("DELETE FROM sent WHERE expires<?",(epoch,))
+            self.db.execute("DELETE FROM device_secrets WHERE id NOT IN (SELECT id FROM devices)")
         rows=self.db.execute("SELECT id,token,prefs FROM devices").fetchall()
         data={};old={}
         for device,token,raw in rows:
@@ -125,7 +128,10 @@ class Push:
                     data[r]=self.read(r)
                     row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
                     old[r]=json.loads(row[0]) if row else None
-                for kind,value,title,body,ttl in events(data[r],old[r],p,now):
+                signals=list(events(data[r],old[r],p,now))
+                if p.get("refresh") and data[r] and revision(data[r])!=revision(old[r]):
+                    signals.append(("revision",revision(data[r]),"","",900))
+                for kind,value,title,body,ttl in signals:
                     event=hashlib.sha256(f"{r}|{g}|{kind}|{value}".encode()).hexdigest()
                     if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
                     try:
