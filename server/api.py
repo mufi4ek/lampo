@@ -187,7 +187,7 @@ def valid_group(region,group):
     return group in groups
 
 async def share_create(request):
-    if not request.app["limits"].allow(("share-create",request.remote),30,3600):
+    if not request.app["limits"].allow(("share-create",request.get("client_ip","unknown")),30,3600):
         return reply({"error":"Too many requests"},429)
     try:
         obj=await request.json()
@@ -207,6 +207,22 @@ async def share_revoke(request):
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid request"},400)
 
+def report_interval(data,group):
+    now=now_kyiv()
+    day=str(int(now.replace(hour=0,minute=0,second=0,microsecond=0).timestamp()))
+    hours=(data or {}).get("fact",{}).get("data",{}).get(day,{}).get(group,{})
+    mapping={"yes":"11","no":"22","maybe":"33","first":"21","second":"12","mfirst":"31","msecond":"13","unknown":"00"}
+    cells=""
+    for i in range(1,25):
+        v=hours.get(str(i),"unknown")
+        cells+=v[1:] if isinstance(v,str) and re.fullmatch("s[0-3]{2}",v) else mapping.get(v,"00")
+    at=now.hour*2+now.minute//30
+    state=cells[at]
+    start=at
+    while start>0 and cells[start-1]==state:start-=1
+    fresh=bool(data and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400)
+    return f"{day}:{start}:{state}",int(state) if fresh else 0
+
 async def community(request):
     try:
         obj=await request.json()
@@ -222,13 +238,15 @@ async def community(request):
         if group not in groups:
             raise ValueError()
         # Limit both network identity and installation; counts are aggregate only.
-        if not request.app["limits"].allow(("report",request.remote,token),12,60):
+        if not request.app["limits"].allow(("report",request.get("client_ip","unknown"),token),12,60):
             return reply({"error":"Too many requests"},429)
         reports=request.app["reports"]
-        if state=="read": result=reports.counts(region,group)
-        elif state=="clear": result=reports.clear(region,group,token)
-        elif state in ("on","off"): result=reports.record(region,group,token,state)
+        epoch,scheduled=report_interval(data,group)
+        if state=="read": result=reports.counts(region,group,epoch=epoch)
+        elif state=="clear": result=reports.clear(region,group,token,epoch=epoch)
+        elif state in ("on","off"): result=reports.record(region,group,token,state,epoch=epoch)
         else: raise ValueError()
+        result["scheduledState"]=scheduled
         return reply(result)
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid report"},400)
@@ -249,17 +267,29 @@ async def usage_stats(request):
         return reply({"error":"Unauthorized"},401,{"Cache-Control":"no-store"})
     return reply(request.app["usage"].stats(),headers={"Cache-Control":"no-store"})
 
+async def maintenance(app):
+    while True:
+        try:
+            app["shares"].purge()
+            app["usage"].stats()
+            app["reports"].purge()
+        except Exception:
+            LOG.exception("Maintenance failed")
+        await asyncio.sleep(300)
+
 async def lifecycle(app):
     async with new_session() as session:
         app["session"]=session
         task=asyncio.create_task(collector(app))
         push_task=asyncio.create_task(app["push"].loop(session))
+        maintenance_task=asyncio.create_task(maintenance(app))
         try:
             yield
         finally:
             task.cancel()
             push_task.cancel()
-            await asyncio.gather(task,push_task,return_exceptions=True)
+            maintenance_task.cancel()
+            await asyncio.gather(task,push_task,maintenance_task,return_exceptions=True)
             app["push"].db.close()
             app["devices"].db.close()
 
@@ -271,6 +301,7 @@ async def access_control(request,handler):
     # Only trust the reverse proxy's overwritten header on the loopback listener.
     peer=request.remote or "unknown"
     ip=request.headers.get("X-Real-IP",peer)[:64] if peer in ("127.0.0.1","::1") else peer
+    request["client_ip"]=ip
     def deny(code,message):
         return reply({"error":message},code,{"Cache-Control":"no-store",**({"Retry-After":"60"} if code==429 else {})})
     if not limits.allow(("ip",ip),240,60):
