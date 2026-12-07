@@ -30,8 +30,8 @@ final class Reliability {
  }
  static String freshness(JSONObject data,String region,long checked,long now){
   if(data==null||!region.equals(data.optString("regionId"))||Alerts.publication(data)<=0)return "missing";
-  if(suspended(data)&&checked>0&&now-checked<FRESH)return "suspended";
-  if(!Alerts.valid(data,region)||checked<=0||now-checked>FRESH||now-Alerts.publication(data)>PUBLICATION_MAX||Alerts.publication(data)>now+300000)return "stale";
+  if(suspended(data)&&Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000)return "suspended";
+  if(!Alerts.valid(data,region)||checked<=0||checked>now+300000||now-checked>FRESH||now-Alerts.publication(data)>PUBLICATION_MAX||Alerts.publication(data)>now+300000)return "stale";
   return "current";
  }
  static String reason(Throwable e){
