@@ -239,12 +239,60 @@ public class MainActivity extends Activity {
   add(l,sheetButton("Сповіщення",false,()->{d[0].dismiss();notificationSettings(index);}),8);
   add(l,sheetButton("Видалити місце",false,()->{d[0].dismiss();removeAddress(index);}),8);
  });}
- private void editPlace(int index){JSONObject a=addresses.optJSONObject(index);if(a==null)return;final Dialog[] d=new Dialog[1];final String[] picked={placeIcon(a)};final int[] selectedColor={placeColor(a)};d[0]=sheet("Редагувати місце",placeDetail(a),l->{
-  add(l,text("Назва",14,DIM,true),12);EditText name=new EditText(this);name.setSingleLine(true);name.setTextColor(TEXT);name.setHintTextColor(DIM);name.setHint("Наприклад, Дім");name.setText(a.optString("name",""));name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});name.setBackground(shape(0xff303137,13));name.setPadding(dp(12),dp(10),dp(12),dp(10));add(l,name,6);
-  add(l,text("Іконка",14,DIM,true),12);LinearLayout grid=column();final View[] cells=new View[PLACE_ICONS.length];final Glyph[] previews=new Glyph[PLACE_ICONS.length];for(int r=0;r<3;r++){LinearLayout line=row();for(int col=0;col<5;col++){int k=r*5+col;if(k>=PLACE_ICONS.length){weighted(line,new View(this),5);continue;}LinearLayout cell=column();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(5),dp(2),dp(4));cell.setBackground(placeBackground(PLACE_ICONS[k].equals(picked[0])));previews[k]=new Glyph(PLACE_ICONS[k],selectedColor[0]);centerAdd(cell,previews[k],28,28,0);TextView label=text(PLACE_LABELS[k],10,DIM,false);label.setGravity(Gravity.CENTER);label.setSingleLine(true);centerAdd(cell,label,-1,-2,2);cells[k]=cell;cell.setContentDescription(PLACE_LABELS[k]);cell.setOnClickListener(v->{picked[0]=PLACE_ICONS[k];for(int j=0;j<cells.length;j++)if(cells[j]!=null)cells[j].setBackground(placeBackground(PLACE_ICONS[j].equals(picked[0])));});weighted(line,cell,col==0?0:5);}add(grid,line,r==0?0:6);}add(l,grid,6);
-  add(l,text("Колір іконки",14,DIM,true),12);LinearLayout palette=column();final View[] swatches=new View[PLACE_COLORS.length];for(int r=0;r<2;r++){LinearLayout line=row();for(int col=0;col<5;col++){final int k=r*5+col;LinearLayout swatch=column();swatch.setGravity(Gravity.CENTER);swatch.setPadding(dp(4),dp(5),dp(4),dp(5));swatch.setBackground(placeBackground(PLACE_COLORS[k]==selectedColor[0]));View dot=new View(this);dot.setBackground(shape(PLACE_COLORS[k],30));centerAdd(swatch,dot,23,23,0);swatches[k]=swatch;swatch.setContentDescription(COLOR_LABELS[k]);swatch.setOnClickListener(v->{selectedColor[0]=PLACE_COLORS[k];for(int j=0;j<swatches.length;j++)if(swatches[j]!=null)swatches[j].setBackground(placeBackground(PLACE_COLORS[j]==selectedColor[0]));for(Glyph g:previews)if(g!=null){g.ink=selectedColor[0];g.invalidate();}});weighted(line,swatch,col==0?0:5);}add(palette,line,r==0?0:5);}add(l,palette,6);
-  add(l,sheetButton("Зберегти зміни",true,()->{try{a.put("name",name.getText().toString().trim());a.put("icon",picked[0]);a.put("iconColor",selectedColor[0]);}catch(JSONException ignored){}persist();d[0].dismiss();render();}),14);
- });}
+ private void editPlace(int index){
+  JSONObject a=addresses.optJSONObject(index);if(a==null)return;
+  Dialog d=new Dialog(this);
+  final String[] picked={placeIcon(a)};final int[] selectedColor={placeColor(a)};
+  LinearLayout body=new LinearLayout(this){
+   @Override protected void onMeasure(int w,int h){
+    int limit=(int)(getResources().getDisplayMetrics().heightPixels*.86f);
+    if(View.MeasureSpec.getMode(h)!=View.MeasureSpec.UNSPECIFIED)limit=Math.min(limit,View.MeasureSpec.getSize(h));
+    super.onMeasure(w,View.MeasureSpec.makeMeasureSpec(limit,View.MeasureSpec.AT_MOST));
+   }
+  };
+  body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(10),dp(18),dp(16));body.setBackground(shape(0xff202126,26));
+  body.setFocusableInTouchMode(true);
+  View handle=new View(this);handle.setBackground(shape(0xff55565f,4));centerAdd(body,handle,36,4,0);
+  LinearLayout head=row();weighted(head,text("Редагувати місце",24,TEXT,true),0);
+  TextView close=text("×",27,DIM,true);close.setGravity(Gravity.CENTER);close.setBackground(shape(0xff34353b,12));close.setContentDescription("Закрити");close.setOnClickListener(v->d.dismiss());fixed(head,close,42,42,6);add(body,head,10);
+  ScrollView sc=new ScrollView(this);sc.setFillViewport(false);sc.setVerticalScrollBarEnabled(false);
+  LinearLayout l=column();l.setPadding(0,0,0,dp(8));sc.addView(l,new FrameLayout.LayoutParams(-1,-2));
+  LinearLayout.LayoutParams scrollParams=new LinearLayout.LayoutParams(-1,-2,1);scrollParams.topMargin=dp(6);body.addView(sc,scrollParams);
+  add(l,text(placeDetail(a),14,DIM,false),0);
+  add(l,text("Назва",14,DIM,true),12);
+  EditText name=new EditText(this);name.setSingleLine(true);name.setTextColor(TEXT);name.setHintTextColor(DIM);name.setHint("Наприклад, Дім");name.setText(a.optString("name",""));name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});name.setBackground(shape(0xff303137,13));name.setPadding(dp(12),dp(10),dp(12),dp(10));add(l,name,6);
+  add(l,text("Іконка",14,DIM,true),12);
+  final View[] cells=new View[PLACE_ICONS.length];final Glyph[] previews=new Glyph[PLACE_ICONS.length];
+  for(int r=0;r<(PLACE_ICONS.length+4)/5;r++){
+   LinearLayout line=row();line.setBaselineAligned(false);
+   for(int col=0;col<5;col++){
+    final int k=r*5+col;
+    FrameLayout cell=new FrameLayout(this);
+    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(49),1);cp.leftMargin=col==0?0:dp(6);line.addView(cell,cp);
+    if(k>=PLACE_ICONS.length)continue;
+    cell.setBackground(placeBackground(PLACE_ICONS[k].equals(picked[0])));
+    previews[k]=new Glyph(PLACE_ICONS[k],selectedColor[0]);cell.addView(previews[k],new FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER));
+    cells[k]=cell;cell.setContentDescription(PLACE_LABELS[k]);cell.setOnClickListener(v->{picked[0]=PLACE_ICONS[k];for(int j=0;j<cells.length;j++)if(cells[j]!=null)cells[j].setBackground(placeBackground(PLACE_ICONS[j].equals(picked[0])));});
+   }
+   add(l,line,6);
+  }
+  add(l,text("Колір іконки",14,DIM,true),12);
+  final View[] swatches=new View[PLACE_COLORS.length];
+  for(int r=0;r<(PLACE_COLORS.length+4)/5;r++){
+   LinearLayout line=row();line.setBaselineAligned(false);
+   for(int col=0;col<5;col++){
+    final int k=r*5+col;FrameLayout swatch=new FrameLayout(this);
+    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(40),1);cp.leftMargin=col==0?0:dp(6);line.addView(swatch,cp);
+    if(k>=PLACE_COLORS.length)continue;
+    swatch.setBackground(placeBackground(PLACE_COLORS[k]==selectedColor[0]));View dot=new View(this);dot.setBackground(shape(PLACE_COLORS[k],30));swatch.addView(dot,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));swatches[k]=swatch;
+    swatch.setContentDescription(COLOR_LABELS[k]);swatch.setOnClickListener(v->{selectedColor[0]=PLACE_COLORS[k];for(int j=0;j<swatches.length;j++)if(swatches[j]!=null)swatches[j].setBackground(placeBackground(PLACE_COLORS[j]==selectedColor[0]));for(Glyph g:previews)if(g!=null){g.ink=selectedColor[0];g.invalidate();}});
+   }
+   add(l,line,6);
+  }
+  add(body,sheetButton("Зберегти зміни",true,()->{try{a.put("name",name.getText().toString().trim());a.put("icon",picked[0]);a.put("iconColor",selectedColor[0]);}catch(JSONException ignored){}persist();d.dismiss();render();}),10);
+  d.setContentView(body);Window w=d.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+  body.requestFocus();d.show();if(w!=null){w.setLayout(-1,-2);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams attrs=w.getAttributes();attrs.dimAmount=.62f;w.setAttributes(attrs);}
+ }
  private GradientDrawable placeBackground(boolean chosen){GradientDrawable b=shape(chosen?0xff393324:0xff25262c,16);b.setStroke(dp(chosen?2:1),chosen?AMBER:0xff393a42);return b;}
  private void manageAddresses(){final Dialog[] d=new Dialog[1];d[0]=sheet("Збережені місця","Натисни, щоб обрати · затисни для налаштувань",l->{
   ScrollView sc=new ScrollView(this){@Override protected void onMeasure(int w,int h){int cap=Math.min(dp(460),(int)(getResources().getDisplayMetrics().heightPixels*.48f));super.onMeasure(w,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));}};sc.setFillViewport(false);sc.setVerticalScrollBarEnabled(false);LinearLayout items=column();sc.addView(items);
