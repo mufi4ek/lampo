@@ -1,6 +1,7 @@
 """Lampa API: one bounded collector, static regional cache and open address directories."""
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -179,8 +180,25 @@ async def lifecycle(app):
         task.cancel()
         await asyncio.gather(task,return_exceptions=True)
 
+@web.middleware
+async def access_control(request,handler):
+    # Health reveals no schedule or address data. All other routes fail closed.
+    if request.path=="/health":
+        return await handler(request)
+    secret=os.environ.get("LAMPO_API_TOKEN","")
+    if len(secret)<32:
+        return reply({"error":"API access is not configured"},503,{"Cache-Control":"no-store"})
+    auth=request.headers.get("Authorization","")
+    expected="Bearer "+secret
+    if not hmac.compare_digest(auth.encode("utf-8"),expected.encode("utf-8")):
+        return reply({"error":"Unauthorized"},401,{"WWW-Authenticate":"Bearer","Cache-Control":"no-store"})
+    response=await handler(request)
+    response.headers["Cache-Control"]="private, no-store"
+    response.headers["Vary"]="Authorization"
+    return response
+
 def create_app():
-    app=web.Application(client_max_size=8192)
+    app=web.Application(client_max_size=8192,middlewares=[access_control])
     app["address_cache"]=ResponseCache(ttl=300,max_bytes=4*1024*1024,max_entries=512)
     app["throttles"]={o.id:Throttle(o.lookup.request_gap) for o in OPS.values() if o.lookup}
     app["address_gate"]=asyncio.Semaphore(2)
