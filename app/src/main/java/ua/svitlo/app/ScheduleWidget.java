@@ -21,12 +21,12 @@ public final class ScheduleWidget extends AppWidgetProvider {
   String state="Додай або обери адресу",next="",detail="";int ink=0xffafb0b9;
   if(entry!=null){
    JSONObject d=Alerts.read(c,region);long fetched=Alerts.cache(c).getLong("checked_"+region,0);
-   try{JSONObject main=new JSONObject(settings.getString("data_"+region,"{}"));if(Alerts.publication(main)>=Alerts.publication(d)){d=main;fetched=settings.getLong("fetched_"+region,0);}}catch(Exception ignored){}
+   try{JSONObject main=new JSONObject(settings.getString("data_"+region,"{}"));if(Alerts.publication(main)>Alerts.publication(d)||(Alerts.publication(main)==Alerts.publication(d)&&settings.getLong("fetched_"+region,0)>fetched)){d=main;fetched=settings.getLong("fetched_"+region,0);}}catch(Exception ignored){}
    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;int[] slots=Alerts.slots(d,now.toLocalDate(),group);int current=slots[at];int end=at+1;while(end<48&&slots[end]==current)end++;
-   boolean stale=!Alerts.valid(d,region)||System.currentTimeMillis()-fetched>1800000;
-   state=(stale?"Застарілі дані · ":"")+Schedule.name(current);ink=current==Schedule.ON?0xff70ef8e:current==Schedule.OFF?0xffff777c:0xffffd45e;
+   String freshness=Reliability.freshness(d,region,fetched,System.currentTimeMillis());boolean stale=!"current".equals(freshness);
+   state="suspended".equals(freshness)?"Графіки не діють":stale?"Немає актуального графіка":Schedule.name(current);ink=stale?0xffffd45e:current==Schedule.ON?0xff70ef8e:current==Schedule.OFF?0xffff777c:0xffffd45e;
    if(!stale&&current!=Schedule.UNKNOWN&&end<48&&slots[end]!=Schedule.UNKNOWN)next="До "+time(end);
-   if(p.getBoolean(id+"_expanded",false)){StringBuilder b=new StringBuilder();for(int i=0;i<48;){int j=i+1;while(j<48&&slots[i]==slots[j])j++;if(j>at)b.append(time(i)).append("–").append(time(j)).append("  ").append(Schedule.name(slots[i])).append("\n");i=j;}detail=b.toString();}
+   if(p.getBoolean(id+"_expanded",false)){StringBuilder b=new StringBuilder(stale?"Збережені інтервали\n":"");for(int i=0;i<48;){int j=i+1;while(j<48&&slots[i]==slots[j])j++;if(j>at)b.append(time(i)).append("–").append(time(j)).append("  ").append(Schedule.name(slots[i])).append("\n");i=j;}detail=b.toString();}
   }
   v.setTextViewText(R.id.widget_state,state);v.setTextColor(R.id.widget_state,ink);v.setTextViewText(R.id.widget_next,next);v.setTextViewText(R.id.widget_detail,detail);v.setViewVisibility(R.id.widget_detail,detail.isEmpty()?android.view.View.GONE:android.view.View.VISIBLE);
   Intent open=new Intent(c,MainActivity.class);if(!region.isEmpty())open.setData(android.net.Uri.parse("https://lampo-svit.pp.ua/share/"+region+"/"+group));open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);v.setOnClickPendingIntent(R.id.widget_root,PendingIntent.getActivity(c,id,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));m.updateAppWidget(id,v);
