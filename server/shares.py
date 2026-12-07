@@ -19,6 +19,8 @@ class Shares:
             db.execute("CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, revoke TEXT NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL)")
     def _clean(self,db,now):
         db.execute("DELETE FROM shares WHERE expires<=?",(now,))
+    def purge(self):
+        with closing(sqlite3.connect(self.path)) as db,db:self._clean(db,int(time.time()))
     def create(self,entries,valid,now=None):
         now=int(time.time() if now is None else now)
         if not isinstance(entries,list) or not 1<=len(entries)<=10:
