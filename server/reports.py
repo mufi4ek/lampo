@@ -35,6 +35,16 @@ class Reports:
                        (region,group,voter,state,now))
             return self._counts(db,region,group)
 
+    def clear(self, region, group, token, now=None):
+        if not TOKEN.fullmatch(token) or not GROUP.fullmatch(group):
+            raise ValueError("Invalid report")
+        now = int(time.time() if now is None else now)
+        voter = hashlib.sha256(token.encode("ascii")).hexdigest()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            self._clean(db, now)
+            db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND voter=?", (region,group,voter))
+            return self._counts(db,region,group)
+
     def counts(self, region, group, now=None):
         now = int(time.time() if now is None else now)
         with closing(sqlite3.connect(self.database)) as db, db:
