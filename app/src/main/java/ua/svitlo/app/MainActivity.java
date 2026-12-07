@@ -494,19 +494,34 @@ public class MainActivity extends Activity {
  private void tomorrowSchedule(LocalDate date,int[] values,String freshness){
   if(!ScheduleWindow.hasData(values))return;
   String key=region+"|"+group+"|"+date;if(!key.equals(tomorrowKey)){tomorrowKey=key;tomorrowExpanded=false;}
-  LinearLayout card=panel();card.setPadding(dp(12),dp(12),dp(12),dp(12));
-  LinearLayout heading=row();weighted(heading,text("Завтра · "+date.format(DateTimeFormatter.ofPattern("dd.MM")),16,TEXT,true),0);
-  TextView state=text("current".equals(freshness)?"Опубліковано":"suspended".equals(freshness)?"Може не діяти":"Збережений",11,"current".equals(freshness)?DIM:AMBER,false);heading.addView(state);add(card,heading,0);
-  LinearLayout totals=row();weighted(totals,text("Світло · "+hoursLabel(ScheduleWindow.count(values,Schedule.ON)),15,GREEN,true),0);weighted(totals,text("Без світла · "+hoursLabel(ScheduleWindow.count(values,Schedule.OFF)),15,RED,true),8);add(card,totals,12);
-  int maybe=ScheduleWindow.count(values,Schedule.MAYBE),unknown=ScheduleWindow.count(values,Schedule.UNKNOWN);
-  if(maybe+unknown>0)add(card,text((maybe>0?"Можливе: "+hoursLabel(maybe):"")+(maybe>0&&unknown>0?" · ":"")+(unknown>0?"Невідомо: "+hoursLabel(unknown):""),12,DIM,false),5);
-  View scale=new View(this){final android.graphics.Paint p=new android.graphics.Paint(3);@Override protected void onDraw(android.graphics.Canvas c){float w=getWidth()/48f;for(int i=0;i<48;i++){p.setColor(color(values[i]));c.drawRect(i*w,0,(i+1)*w,getHeight(),p);}}};scale.setContentDescription("Графік на завтра. Зі світлом "+hoursLabel(ScheduleWindow.count(values,Schedule.ON))+", без світла "+hoursLabel(ScheduleWindow.count(values,Schedule.OFF))+", можливе "+hoursLabel(maybe)+", невідомо "+hoursLabel(unknown));card.addView(scale,new LinearLayout.LayoutParams(-1,dp(14)));LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)scale.getLayoutParams();lp.topMargin=dp(12);scale.setLayoutParams(lp);
-  LinearLayout axis=row();for(String hour:new String[]{"00","06","12","18","24"}){TextView t=text(hour,10,DIM,false);t.setGravity(hour.equals("00")?Gravity.START:hour.equals("24")?Gravity.END:Gravity.CENTER);weighted(axis,t,0);}add(card,axis,4);
-  TextView detail=text(tomorrowExpanded?"Згорнути графік  ﹀":"Детальний графік  ›",14,AMBER,true);detail.setPadding(dp(4),dp(12),dp(4),dp(5));detail.setOnClickListener(v->{tomorrowExpanded=!tomorrowExpanded;render();});add(card,detail,4);
-  if(tomorrowExpanded)for(int i=0;i<48;){int j=i+1;while(j<48&&values[j]==values[i])j++;LinearLayout line=row();fixed(line,new Glyph("dot",color(values[i])),20,24,0);weighted(line,text(shortState(values[i]),13,TEXT,true),5);line.addView(text(Schedule.time(i)+"–"+Schedule.time(j),13,DIM,false));add(card,line,5);i=j;}
-  add(root,card,10);
+  LinearLayout card=panel();card.setPadding(dp(16),dp(14),dp(16),dp(14));
+  LinearLayout heading=row();LinearLayout titles=column();add(titles,text("Завтра",19,TEXT,true),0);add(titles,text(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))),12,DIM,false),3);weighted(heading,titles,0);
+  if(!"current".equals(freshness)){TextView badge=text("suspended".equals(freshness)?"Може не діяти":"Збережений",11,AMBER,false);heading.addView(badge,new LinearLayout.LayoutParams(-2,-2));}
+  add(card,heading,0);
+  int on=ScheduleWindow.count(values,Schedule.ON),off=ScheduleWindow.count(values,Schedule.OFF),maybe=ScheduleWindow.count(values,Schedule.MAYBE),unknown=ScheduleWindow.count(values,Schedule.UNKNOWN);
+  LinearLayout totals=row();weighted(totals,scheduleTotal("Зі світлом",on,Schedule.ON),0);weighted(totals,scheduleTotal("Без світла",off,Schedule.OFF),8);add(card,totals,14);
+  if(maybe+unknown>0)add(card,text((maybe>0?"Можливе: "+hoursLabel(maybe):"")+(maybe>0&&unknown>0?" · ":"")+(unknown>0?"Невідомо: "+hoursLabel(unknown):""),12,DIM,false),9);
+  View scale=new View(this){
+   final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+   @Override protected void onDraw(android.graphics.Canvas c){
+    super.onDraw(c);float w=getWidth()/48f,h=dp(12),radius=dp(5);
+    p.setColor(surface(0xff34353b));c.drawRoundRect(0,0,getWidth(),h,radius,radius,p);
+    for(int i=0;i<48;){int j=i+1;while(j<48&&values[j]==values[i])j++;float left=i*w+(i==0?0:dp(1)),right=j*w-(j==48?0:dp(1));p.setColor(values[i]==Schedule.UNKNOWN?(light()?0xffa1a5ad:0xff646771):fg(color(values[i])));if(right>left)c.drawRoundRect(left,0,right,h,Math.min(radius,(right-left)/2f),radius,p);i=j;}
+    p.setColor(fg(DIM));p.setTextSize(10*getResources().getDisplayMetrics().scaledDensity);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));float baseline=h+dp(7)-p.ascent();
+    for(int k=0;k<=4;k++){p.setTextAlign(k==0?android.graphics.Paint.Align.LEFT:k==4?android.graphics.Paint.Align.RIGHT:android.graphics.Paint.Align.CENTER);c.drawText(String.format(Locale.ROOT,"%02d",k*6),getWidth()*k/4f,baseline,p);}
+   }
+  };
+  scale.setContentDescription("Графік на завтра. Зі світлом "+hoursLabel(on)+", без світла "+hoursLabel(off)+", можливе "+hoursLabel(maybe)+", невідомо "+hoursLabel(unknown));
+  LinearLayout.LayoutParams scaleParams=new LinearLayout.LayoutParams(-1,dp(32)+Math.round(10*getResources().getDisplayMetrics().scaledDensity));scaleParams.topMargin=dp(14);card.addView(scale,scaleParams);
+  LinearLayout detail=row();detail.setMinimumHeight(dp(48));detail.setPadding(dp(10),dp(6),dp(10),dp(6));detail.setBackground(shape(0xff292b32,12));TextView detailLabel=text(tomorrowExpanded?"Згорнути графік":"Усі інтервали",14,TEXT,true);weighted(detail,detailLabel,0);TextView arrow=text(tomorrowExpanded?"⌃":"⌄",20,AMBER,true);arrow.setGravity(Gravity.CENTER);fixed(detail,arrow,26,30,6);detail.setContentDescription(tomorrowExpanded?"Згорнути графік на завтра":"Розгорнути графік на завтра");detail.setFocusable(true);detail.setOnClickListener(v->{tomorrowExpanded=!tomorrowExpanded;render();});add(card,detail,6);
+  if(tomorrowExpanded)for(int i=0;i<48;){int j=i+1;while(j<48&&values[j]==values[i])j++;int status=values[i];LinearLayout line=row();line.setMinimumHeight(dp(40));line.setPadding(dp(10),dp(6),dp(10),dp(6));line.setBackground(shape(tint(status),10));fixed(line,new Glyph("dot",fg(color(status))),18,20,0);weighted(line,text(status==Schedule.ON?"Світло є":status==Schedule.OFF?"Світла немає":shortState(status),13,TEXT,true),5);TextView times=text(Schedule.time(i)+"–"+Schedule.time(j),13,DIM,false);times.setGravity(Gravity.END);line.addView(times,new LinearLayout.LayoutParams(-2,-2));add(card,line,5);i=j;}
+  add(root,card,12);
  }
- private String hoursLabel(int halves){return (halves/2)+(halves%2==0?"":"½")+" год";}
+ private LinearLayout scheduleTotal(String label,int halves,int state){
+  LinearLayout tile=column();tile.setPadding(dp(12),dp(10),dp(12),dp(10));tile.setBackground(shape(tint(state),13));
+  add(tile,text(label,12,DIM,false),0);add(tile,text(hoursLabel(halves),19,color(state),true),4);return tile;
+ }
+ private String hoursLabel(int halves){int hours=halves/2;return halves==0?"0 год":(hours>0?hours+" год":"")+(halves%2==1?(hours>0?" ":"")+"30 хв":"");}
  private LinearLayout mini(String icon,String title,String subtitle,int state){LinearLayout l=row();l.setPadding(dp(10),dp(12),dp(10),dp(12));l.setMinimumHeight(dp(84));l.setBackground(shape(tint(state),18));fixed(l,new Glyph(icon,color(state)),29,29,0);LinearLayout t=column();add(t,text(title,17,TEXT,true),0);if(!subtitle.isEmpty())add(t,text(subtitle,13,DIM,false),4);weighted(l,t,8);return l;}
  private void meta(String kind,String value,int gap){LinearLayout r=row();fixed(r,new Glyph(kind,DIM),19,19,0);TextView t=text(value,12,DIM,false);weighted(r,t,9);add(root,r,gap);}
  private int tab=0; private long lastUsage=0;
