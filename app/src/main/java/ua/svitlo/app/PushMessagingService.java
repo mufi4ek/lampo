@@ -13,7 +13,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
   switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;default:return;}
   for(JSONObject p:Alerts.active(this)){
    if(Alerts.quiet(p)||!region.equals(p.optString("region"))||!group.equals(p.optString("group"))||!p.optBoolean(setting,defaultEnabled))continue;
-   if(kind.equals("before")||kind.equals("restore")){try{long remaining=Long.parseLong(event)-System.currentTimeMillis();int lead=p.optInt(kind.equals("restore")?"restoreMinutes":"notifyMinutes",15);if(remaining<=0||remaining>lead*60000L+5000)continue;}catch(NumberFormatException e){continue;}}
+   if(kind.equals("before")||kind.equals("restore")){if(Reliability.suspended(Alerts.read(this,region)))continue;try{long remaining=Long.parseLong(event)-System.currentTimeMillis();int lead=p.optInt(kind.equals("restore")?"restoreMinutes":"notifyMinutes",15);if(remaining<=0||remaining>lead*60000L+5000)continue;}catch(NumberFormatException e){continue;}}
    String id=Alerts.key(p);
    if(Alerts.once(this,id+"|"+kind+"|"+event))Alerts.post(this,id+kind,title,Alerts.label(p)+" · "+body);
   }
