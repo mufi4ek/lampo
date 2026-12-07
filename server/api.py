@@ -18,6 +18,7 @@ from push import Push
 from access import Devices, Limits, AppCheck
 from reports import Reports, TOKEN, GROUP
 from usage import Usage
+from shares import Shares
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -177,6 +178,35 @@ async def address(request):
         LOG.info("Address source %s unavailable (%s)",op.id,type(exc).__name__)
         return reply({"error":"Довідник оператора тимчасово недоступний."})
 
+def valid_group(region,group):
+    if region not in OPS:return False
+    groups={"GPV"+g for g in OPS[region].groups}
+    data=read(region)
+    if data:
+        for day in data.get("fact",{}).get("data",{}).values():groups.update(day)
+    return group in groups
+
+async def share_create(request):
+    if not request.app["limits"].allow(("share-create",request.remote),30,3600):
+        return reply({"error":"Too many requests"},429)
+    try:
+        obj=await request.json()
+        return reply(request.app["shares"].create(obj.get("entries"),valid_group))
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid share"},400)
+
+async def share_get(request):
+    result=request.app["shares"].get(request.match_info["token"])
+    return reply(result if result else {"error":"Link expired or revoked"},200 if result else 404,{"Cache-Control":"no-store"})
+
+async def share_revoke(request):
+    try:
+        obj=await request.json()
+        ok=request.app["shares"].revoke(obj.get("token"),obj.get("revoke"))
+        return reply({"ok":ok},200 if ok else 404)
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid request"},400)
+
 async def community(request):
     try:
         obj=await request.json()
@@ -245,6 +275,16 @@ async def access_control(request,handler):
         return reply({"error":message},code,{"Cache-Control":"no-store",**({"Retry-After":"60"} if code==429 else {})})
     if not limits.allow(("ip",ip),240,60):
         return deny(429,"Too many requests")
+    # A dedicated local web credential is read-only; never sent to browsers.
+    web_secret=os.environ.get("LAMPO_WEB_TOKEN","")
+    web_token=request.headers.get("X-Lampo-Web-Token","")
+    if len(web_secret)>=32 and peer in ("127.0.0.1","::1") and web_token and hmac.compare_digest(web_token.encode(),web_secret.encode()):
+        if request.method!="GET" or not (request.path in ("/catalog","/address") or re.fullmatch(r"/[a-z0-9-]+\.json",request.path) or re.fullmatch(r"/shares/[A-Za-z0-9_-]{43}",request.path)):
+            return deny(403,"Read-only web access")
+        if not limits.allow(("web","read"),240,60):return deny(429,"Too many requests")
+        response=await handler(request)
+        response.headers["Cache-Control"]="private, no-store"
+        return response
     auth=request.headers.get("Authorization","")
     token=auth[7:] if auth.startswith("Bearer ") else ""
     device=request.app["devices"].verify(token)
@@ -282,6 +322,10 @@ def create_app():
     app["limits"]=Limits()
     app["reports"]=Reports(CACHE/"reports.sqlite3")
     app["usage"]=Usage(CACHE/"usage.sqlite3")
+    app["shares"]=Shares(CACHE/"shares.sqlite3")
+    app.router.add_post("/shares",share_create)
+    app.router.add_post("/shares/revoke",share_revoke)
+    app.router.add_get("/shares/{token:[A-Za-z0-9_-]{43}}",share_get)
     app.router.add_post("/reports",community)
     app.router.add_post("/usage",usage)
     app.router.add_get("/usage/stats",usage_stats)
