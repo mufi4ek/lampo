@@ -118,7 +118,7 @@ class Push:
         with self.db:
             self.db.execute("DELETE FROM devices WHERE updated<?",(epoch-TTL,))
             self.db.execute("DELETE FROM sent WHERE expires<?",(epoch,))
-            self.db.execute("DELETE FROM device_secrets WHERE id NOT IN (SELECT id FROM devices)")
+            # Keep registration secrets so an old device ID cannot be reclaimed.
         rows=self.db.execute("SELECT id,token,prefs FROM devices").fetchall()
         data={};old={}
         for device,token,raw in rows:
@@ -129,10 +129,10 @@ class Push:
                     row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
                     old[r]=json.loads(row[0]) if row else None
                 signals=list(events(data[r],old[r],p,now))
-                if p.get("refresh") and data[r] and revision(data[r])!=revision(old[r]):
+                if p.get("refresh") and data[r] and revision(data[r]):
                     signals.append(("revision",revision(data[r]),"","",900))
                 for kind,value,title,body,ttl in signals:
-                    event=hashlib.sha256(f"{r}|{g}|{kind}|{value}".encode()).hexdigest()
+                    event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{value}".encode()).hexdigest()
                     if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
                     try:
                         ok=await self.send(session,token,{"region":r,"group":g,"kind":kind,"event":value,"title":title,"body":body},ttl)
