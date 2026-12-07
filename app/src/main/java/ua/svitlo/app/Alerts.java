@@ -38,8 +38,36 @@ final class Alerts {
  static boolean quiet(JSONObject p){if(!p.optBoolean("quiet",false))return false;int start=p.optInt("quietStart",22),end=p.optInt("quietEnd",7),hour=ZonedDateTime.now(Schedule.ZONE).getHour();return start==end|| (start<end?hour>=start&&hour<end:hour>=start||hour<end);}
  static String channel(String id){return CHANNEL+(id.endsWith("emergency")?"_emergency":id.endsWith("change")?"_change":id.endsWith("restore")?"_restore":"_before");}
  static void channels(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;String[] ids={"_before","_restore","_change","_emergency"};String[] names={"До вимкнення","До увімкнення","Зміни графіка","Аварійні відключення"};for(int i=0;i<ids.length;i++)n.createNotificationChannel(new NotificationChannel(CHANNEL+ids[i],names[i],NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel(CHANNEL+"_status","Поточний статус",NotificationManager.IMPORTANCE_LOW));}
- static void status(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;JSONObject p=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));if(!settings(c).getBoolean("ongoing",false)||p==null||!allowed(c)){n.cancel(4199);return;}channels(c);String region=p.optString("region"),group=p.optString("group");JSONObject d=read(c,region);long fetched=cache(c).getLong("checked_"+region,0);try{JSONObject main=new JSONObject(settings(c).getString("data_"+region,"{}"));if(publication(main)>publication(d)||(publication(main)==publication(d)&&settings(c).getLong("fetched_"+region,0)>fetched)){d=main;fetched=settings(c).getLong("fetched_"+region,0);}}catch(Exception ignored){}
- ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int idx=now.getHour()*2+now.getMinute()/30;int[] values=slots(d,now.toLocalDate(),group);int state=values[idx],end=idx+1;while(end<48&&values[end]==state)end++;boolean fresh="current".equals(Reliability.freshness(d,region,fetched,System.currentTimeMillis()));String body=fresh?Schedule.name(state)+(state!=Schedule.UNKNOWN&&end<48&&values[end]!=Schedule.UNKNOWN?" · до "+Schedule.time(end):""):Reliability.suspended(d)?"Графіки можуть не діяти":"Немає актуального графіка";PendingIntent open=PendingIntent.getActivity(c,4199,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт · "+label(p)).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();n.notify(4199,notification);}
+ static final int STATUS_ID=4199;
+ static long status(Context c){
+  NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return Long.MAX_VALUE;
+  JSONObject p=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));
+  if(!settings(c).getBoolean("ongoing",false)||p==null||!allowed(c)){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
+  channels(c);String region=p.optString("region"),group=p.optString("group");JSONObject d=read(c,region);long fetched=cache(c).getLong("checked_"+region,0);
+  try{JSONObject main=new JSONObject(settings(c).getString("data_"+region,"{}"));if(publication(main)>publication(d)||(publication(main)==publication(d)&&settings(c).getLong("fetched_"+region,0)>fetched)){d=main;fetched=settings(c).getLong("fetched_"+region,0);}}catch(Exception ignored){}
+  ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);long clock=now.toInstant().toEpochMilli();
+  ScheduleWindow w=new ScheduleWindow(slots(d,now.toLocalDate(),group),slots(d,now.toLocalDate().plusDays(1),group),now.getHour()*2+now.getMinute()/30);
+  String freshness=Reliability.freshness(d,region,fetched,clock);boolean fresh="current".equals(freshness);
+  String name=p.optString("name","").trim();if(name.isEmpty())name="Адреса";String title=name+" · "+group.replace("GPV","");
+  String body,detail;long target=0,nextRefresh=Long.MAX_VALUE;
+  if(fresh){
+   String state=w.state==Schedule.ON?"Світло є":w.state==Schedule.OFF?"Світла немає":w.state==Schedule.MAYBE?"Можливе відключення":"Немає даних";
+   target=w.target(now);
+   body=target>0?state+" · до "+ScheduleWindow.time(w.end):state+" за графіком";
+   if(w.state==Schedule.UNKNOWN)body="Немає даних для цієї підчерги";
+   detail=body+(target>0?"\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock):"");
+   if(w.state!=Schedule.UNKNOWN)detail+="\nПоточний інтервал: "+ScheduleWindow.range(w.start,w.end);
+   detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":"Далі: "+Schedule.name(w.next)+" · "+ScheduleWindow.range(w.end,w.nextEnd));
+   detail+="\nЗа графіком · перевірено "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"));
+   nextRefresh=Math.min(fetched+Reliability.FRESH+1000,ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000);
+   if(target>0)nextRefresh=Math.min(nextRefresh,target+1000);
+  }else{body="suspended".equals(freshness)?"Планові графіки не діють":"Немає актуального графіка";detail=body+"\nВідкрий застосунок, щоб перевірити оновлення.";if("suspended".equals(freshness))nextRefresh=fetched+Reliability.FRESH+1000;}
+  PendingIntent open=PendingIntent.getActivity(c,STATUS_ID,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  Notification publicNote=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт").setContentText("Відкрий застосунок для перегляду графіка").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+  Notification.Builder notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote);
+  if(target>clock)notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);else notification.setShowWhen(false);
+  n.notify(STATUS_ID,notification.build());return nextRefresh>clock?nextRefresh:Long.MAX_VALUE;
+ }
  static PendingIntent alarmIntent(Context c){return PendingIntent.getBroadcast(c,ALARM,new Intent(c,AlertReceiver.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
  static void cancelAlarm(Context c){AlarmManager a=c.getSystemService(AlarmManager.class);if(a!=null)a.cancel(alarmIntent(c));}
  static void nextAlarm(Context c,long when){AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)return;a.cancel(alarmIntent(c));if(when!=Long.MAX_VALUE)a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(System.currentTimeMillis()+1000,when),alarmIntent(c));}
@@ -113,7 +141,7 @@ final class Alerts {
     }
    }
   }
-  clean(c);nextAlarm(c,next);status(c);ScheduleWidget.refresh(c);
+  clean(c);long statusNext=status(c);nextAlarm(c,Math.min(next,statusNext));ScheduleWidget.refresh(c);
  }
  static JSONObject fetch(Context c,String region)throws Exception{
   if(!region.matches("[a-z0-9-]{1,40}"))throw new IOException("Invalid region");
