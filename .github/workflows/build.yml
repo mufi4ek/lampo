@@ -25,7 +25,8 @@ jobs:
           javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java tests/ScheduleTest.java
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleTest
           cd server
-          python3 -m unittest test_reports
+          python3 -m py_compile api.py shares.py usage.py reports.py
+          python3 -m unittest test_reports test_release075 test_normalize test_feeds
       - name: Build permanently signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}
