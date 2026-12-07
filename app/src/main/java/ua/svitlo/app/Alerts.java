@@ -24,10 +24,11 @@ final class Alerts {
  static JSONArray places(Context c){try{return new JSONArray(settings(c).getString("addresses","[]"));}catch(Exception e){return new JSONArray();}}
  static String key(JSONObject p){return p.optString("region")+"|"+p.optString("group")+"|"+p.optString("address");}
  static boolean enabled(JSONObject p){return p!=null&&p.optBoolean("notify",false);}
- static boolean allowed(Context c){return Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
+ static boolean allowed(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);return n!=null&&n.areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED);}
  static List<JSONObject> active(Context c){List<JSONObject> list=new ArrayList<>();JSONArray a=places(c);for(int i=0;i<a.length();i++){JSONObject p=a.optJSONObject(i);if(enabled(p))list.add(p);}return list;}
  static void configure(Context c,boolean immediate){
   JobScheduler jobs=c.getSystemService(JobScheduler.class);if(jobs==null)return;
+  PushSync.schedule(c,immediate);
   if(active(c).isEmpty()){jobs.cancel(PERIODIC);jobs.cancel(NOW);cancelAlarm(c);return;}
   ComponentName name=new ComponentName(c,AlertJob.class);
   if(jobs.getPendingJob(PERIODIC)==null)jobs.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*MINUTE).setPersisted(true).build());
@@ -38,6 +39,8 @@ final class Alerts {
  static void nextAlarm(Context c,long when){AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)return;a.cancel(alarmIntent(c));if(when!=Long.MAX_VALUE)a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(System.currentTimeMillis()+1000,when),alarmIntent(c));}
  static JSONObject read(Context c,String region){try{return new JSONObject(cache(c).getString("data_"+region,"{}"));}catch(Exception e){return new JSONObject();}}
  static String notice(JSONObject data){JSONObject a=data.optJSONObject("attention");return a==null?"":a.optString("text","").trim();}
+ static String noticeEvent(String text){return hash(text);}
+ static String hash(String value){try{byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();for(byte x:bytes)b.append(String.format(Locale.ROOT,"%02x",x&255));return b.toString();}catch(Exception e){throw new IllegalStateException(e);}}
  // Only explicit operator notices. Do not classify ordinary scheduled outages as emergencies.
  static boolean emergency(String s){String t=s.toLowerCase(Locale.ROOT);return (t.contains("екстрен")||t.contains("аварійн")||t.contains("аварію")||t.contains("аварія"))&&(t.contains("відключ")||t.contains("графіки не діють")||t.contains("знеструм"));}
  static int[] slots(JSONObject data,LocalDate day,String group){
@@ -62,9 +65,9 @@ final class Alerts {
   Notification note=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
   n.notify(id,id.hashCode(),note);
  }
- static boolean once(Context c,String event){SharedPreferences p=cache(c);String k="sent_"+event;if(p.contains(k))return false;p.edit().putLong(k,System.currentTimeMillis()).apply();return true;}
+ static synchronized boolean once(Context c,String event){SharedPreferences p=cache(c);String k="sent_"+event;if(!allowed(c)||p.contains(k))return false;p.edit().putLong(k,System.currentTimeMillis()).apply();return true;}
  static void clean(Context c){SharedPreferences p=cache(c);SharedPreferences.Editor e=p.edit();long cutoff=System.currentTimeMillis()-4*24*60*MINUTE;for(Map.Entry<String,?> entry:p.getAll().entrySet())if(entry.getKey().startsWith("sent_")&&entry.getValue() instanceof Long&&(Long)entry.getValue()<cutoff)e.remove(entry.getKey());e.apply();}
- static String label(JSONObject p){return p.optString("address")+" · "+p.optString("group").replace("GPV","");}
+ static String label(JSONObject p){return (p.optString("name","").trim().isEmpty()?p.optString("address"):p.optString("name"))+" · "+p.optString("group").replace("GPV","");}
  static boolean differentFuture(JSONObject old,JSONObject next,String group){
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(next,date,group);for(int i=day==0?now.getHour()*2+now.getMinute()/30+1:0;i<48;i++)if(a[i]!=Schedule.UNKNOWN&&b[i]!=Schedule.UNKNOWN&&a[i]!=b[i])return true;}return false;
  }
@@ -76,27 +79,27 @@ final class Alerts {
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
    if(place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group)&&once(c,id+"|change|"+publication(d)))post(c,id+"change","Графік змінився",label(place)+". Перевір оновлені години у Лампо.");
    String text=notice(d);
-   if(place.optBoolean("notifyEmergency",true)&&emergency(text)&&once(c,id+"|emergency|"+text))post(c,id+"emergency","Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
+   if(place.optBoolean("notifyEmergency",true)&&emergency(text)&&once(c,id+"|emergency|"+noticeEvent(text)))post(c,id+"emergency","Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
   }
   scan(c);
  }
  static synchronized void scan(Context c){
   long now=System.currentTimeMillis(),next=Long.MAX_VALUE;
   for(JSONObject p:active(c)){
-   if(!p.optBoolean("notifyBefore",true))continue;
+   if(!p.optBoolean("notifyBefore",true)&&!p.optBoolean("notifyRestore",false))continue;
    String region=p.optString("region"),group=p.optString("group"),id=key(p);JSONObject d=read(c,region);
    // Do not warn based on cache not verified within the last two hours.
    long checked=cache(c).getLong("checked_"+region,0);if(!valid(d,region)||now-checked>120*MINUTE)continue;
-   int lead=p.optInt("notifyMinutes",15);if(lead!=15&&lead!=30)lead=15;
+   
    ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
    int last=Schedule.UNKNOWN;int[] yesterday=slots(d,time.toLocalDate().minusDays(1),group);last=yesterday[47];
    for(int day=0;day<2;day++){
     LocalDate date=time.toLocalDate().plusDays(day);int[] values=slots(d,date,group);
-    for(int i=0;i<48;i++){int state=values[i];boolean start=state==Schedule.OFF&&last!=Schedule.OFF;last=state;if(!start)continue;
+    for(int i=0;i<48;i++){int state=values[i];String kind=Schedule.transition(last,state);last=state;if(kind.isEmpty())continue;boolean restore=kind.equals("restore");if(!p.optBoolean(restore?"notifyRestore":"notifyBefore",!restore))continue;int lead=p.optInt(restore?"restoreMinutes":"notifyMinutes",15)==30?30:15;
      long outage=date.atStartOfDay(Schedule.ZONE).plusMinutes(i*30L).toInstant().toEpochMilli(),due=outage-lead*MINUTE;
      if(outage<=now)continue;
-     String event=id+"|before|"+outage;if(cache(c).contains("sent_"+event))continue;
-     if(due<=now){if(allowed(c)&&once(c,event)){long mins=Math.max(1,(outage-now+MINUTE-1)/MINUTE);post(c,id+"before","За графіком світло вимкнуть приблизно через "+mins+" хв",label(p)+" · "+Schedule.time(i));}}
+     String event=id+"|"+kind+"|"+outage;if(cache(c).contains("sent_"+event))continue;
+     if(due<=now){if(allowed(c)&&once(c,event)){long mins=Math.max(1,(outage-now+MINUTE-1)/MINUTE);post(c,id+kind,"За графіком світло "+(restore?"увімкнуть":"вимкнуть")+" приблизно через "+mins+" хв",label(p)+" · "+Schedule.time(i));}}
      else next=Math.min(next,due);
     }
    }
