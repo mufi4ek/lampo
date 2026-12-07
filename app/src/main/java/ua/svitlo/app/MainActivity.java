@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){super.onCreate(state);prefs=getSharedPreferences("lampa",MODE_PRIVATE);group=prefs.getString("group","");source=prefs.getString("source","");try{addresses=new JSONArray(prefs.getString("addresses","[]"));}catch(Exception ignored){} selected=prefs.getInt("selectedAddress",-1);fetched=prefs.getLong("fetched",0);try{data=new JSONObject(prefs.getString("data","{}"));}catch(Exception ignored){}JSONObject e=addresses.optJSONObject(selected);region=e==null?"kyiv-region":e.optString("region","kyiv-region");if(!prefs.contains("data_kyiv-region")&&data!=null&&"kyiv-region".equals(data.optString("regionId"))){storeCache("kyiv-region",data,source,fetched);}loadCache(region);render();refresh(false,false);}
  @Override public void onResume(){super.onResume();handler.removeCallbacks(ticker);handler.postDelayed(ticker,60000);if(prefs!=null&&System.currentTimeMillis()-lastAttempt>300000)refresh(false,false);}
  @Override public void onPause(){handler.removeCallbacks(ticker);super.onPause();}
- @Override public void onDestroy(){handler.removeCallbacks(ticker);executor.shutdownNow();addressExecutor.shutdownNow();super.onDestroy();}
+ @Override public void onDestroy(){handler.removeCallbacks(ticker);if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();addressExecutor.shutdownNow();super.onDestroy();}
  private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int c,int r){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(r));return d;}
  private TextView text(String s,int z,int c,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setTextColor(c);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -143,21 +143,71 @@ public class MainActivity extends Activity {
   super.onRequestPermissionsResult(request,permissions,results);if(request!=LOCATION_REQUEST)return;
   if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)locateAddress();else regionPicker(id->addressForm(id,"","",""));
  }
+ private Dialog locationDialog;
+ private final ExecutorService geocodeExecutor=Executors.newSingleThreadExecutor();
  private void locateAddress(){
-  if(android.os.Build.VERSION.SDK_INT<30){regionPicker(id->addressForm(id,"","",""));return;}
-  android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-  String provider=fine&&lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)?android.location.LocationManager.GPS_PROVIDER:android.location.LocationManager.NETWORK_PROVIDER;
-  if(!lm.isProviderEnabled(provider)){regionPicker(id->addressForm(id,"","",""));return;}
-  android.os.CancellationSignal signal=new android.os.CancellationSignal();
-  Dialog progress=sheet("Визначаємо адресу","Можна скасувати та ввести адресу вручну.",l->{ProgressBar p=new ProgressBar(this);centerAdd(l,p,38,38,16);});
-  Runnable timeout=()->{if(progress.isShowing()){progress.dismiss();regionPicker(id->addressForm(id,"","",""));}};
-  progress.setOnDismissListener(v->{signal.cancel();handler.removeCallbacks(timeout);});handler.postDelayed(timeout,20000);
-  try{lm.getCurrentLocation(provider,signal,getMainExecutor(),loc->{if(!progress.isShowing())return;if(loc==null){timeout.run();return;}
-   addressExecutor.execute(()->{String city="",street="",admin="";try{if(android.location.Geocoder.isPresent()){List<android.location.Address> list=new android.location.Geocoder(this,Locale.forLanguageTag("uk")).getFromLocation(loc.getLatitude(),loc.getLongitude(),1);if(list!=null&&!list.isEmpty()){android.location.Address addr=list.get(0);city=addr.getLocality();if(city==null)city=addr.getSubAdminArea();street=addr.getThoroughfare();admin=addr.getAdminArea();}}}catch(Exception ignored){}
-    final String c=city==null?"":city,st=street==null?"":street,area=admin==null?"":admin;
-    runOnUiThread(()->{if(isDestroyed()||!progress.isShowing())return;progress.dismiss();String match=null;for(int i=0;i<REGION_NAMES.length;i++)if(REGION_NAMES[i].equalsIgnoreCase(area)){match=REGION_IDS[i];break;}if(match!=null)addressForm(match,c,st,"");else regionPicker(id->addressForm(id,c,st,""));});
-   });
-  });}catch(Exception e){timeout.run();}
+  final android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);
+  final boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+  final boolean coarse=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+  if(lm==null||(!fine&&!coarse)){regionPicker(id->addressForm(id,"","",""));return;}
+  if(locationDialog!=null&&locationDialog.isShowing())locationDialog.dismiss();
+  final Dialog[] ref=new Dialog[1];final TextView[] status=new TextView[1];
+  final android.location.Location[] best=new android.location.Location[1];final boolean[] geocoding={false};
+  final android.location.LocationListener[] listener=new android.location.LocationListener[1];
+  final Runnable[] deadline=new Runnable[1],fixDeadline=new Runnable[1];
+  Runnable manual=()->{if(ref[0]!=null&&ref[0].isShowing()){ref[0].dismiss();regionPicker(id->addressForm(id,"","",""));}};
+  ref[0]=sheet("Визначаємо адресу","Шукаємо місцезнаходження. Якщо не вдасться, можна ввести адресу вручну.",l->{
+   ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(AMBER));centerAdd(l,p,38,38,16);
+   status[0]=text("Очікуємо GPS або мережу…",14,DIM,false);add(l,status[0],12);
+   add(l,sheetButton("Ввести адресу вручну",true,manual),14);
+  });locationDialog=ref[0];
+  Runnable stop=()->{if(listener[0]!=null)try{lm.removeUpdates(listener[0]);}catch(Exception ignored){}if(fixDeadline[0]!=null)handler.removeCallbacks(fixDeadline[0]);};
+  ref[0].setOnDismissListener(v->{stop.run();if(deadline[0]!=null)handler.removeCallbacks(deadline[0]);if(locationDialog==ref[0])locationDialog=null;});
+  java.util.function.Consumer<List<android.location.Address>> received=list->runOnUiThread(()->{
+   if(isDestroyed()||!ref[0].isShowing())return;
+   String city="",street="",admin="";
+   if(list!=null&&!list.isEmpty()){android.location.Address addr=list.get(0);if(addr.getCountryCode()==null||"UA".equalsIgnoreCase(addr.getCountryCode())){city=addr.getLocality();if(city==null)city=addr.getSubAdminArea();street=addr.getThoroughfare();admin=addr.getAdminArea();}}
+   final String c=city==null?"":city,st=street==null?"":street,area=admin==null?"":admin;
+   ref[0].dismiss();String match=null;
+   for(int i=0;i<REGION_NAMES.length;i++)if(REGION_NAMES[i].equalsIgnoreCase(area)){match=REGION_IDS[i];break;}
+   if(match!=null)addressForm(match,c,st,"");else regionPicker(id->addressForm(id,c,st,""));
+  });
+  java.util.function.Consumer<android.location.Location> resolve=loc->{
+   if(loc==null||geocoding[0]||!ref[0].isShowing())return;
+   geocoding[0]=true;stop.run();status[0].setText("Перетворюємо координати на адресу…");
+   if(!android.location.Geocoder.isPresent()){received.accept(Collections.emptyList());return;}
+   android.location.Geocoder geo=new android.location.Geocoder(this,Locale.forLanguageTag("uk"));
+   try{
+    if(android.os.Build.VERSION.SDK_INT>=33){geo.getFromLocation(loc.getLatitude(),loc.getLongitude(),1,new android.location.Geocoder.GeocodeListener(){
+     @Override public void onGeocode(List<android.location.Address> list){received.accept(list);}
+     @Override public void onError(String error){received.accept(Collections.emptyList());}
+    });}
+    else geocodeExecutor.execute(()->{try{received.accept(geo.getFromLocation(loc.getLatitude(),loc.getLongitude(),1));}catch(Exception e){received.accept(Collections.emptyList());}});
+   }catch(Exception e){received.accept(Collections.emptyList());}
+  };
+  deadline[0]=()->{if(!isDestroyed()&&ref[0].isShowing()){ref[0].dismiss();Toast.makeText(this,"Не вдалося визначити адресу. Введи її вручну.",Toast.LENGTH_LONG).show();regionPicker(id->addressForm(id,"","",""));}};
+  handler.postDelayed(deadline[0],15000);
+  fixDeadline[0]=()->{if(!ref[0].isShowing()||geocoding[0])return;if(best[0]!=null)resolve.accept(best[0]);else deadline[0].run();};
+  handler.postDelayed(fixDeadline[0],8000);
+  listener[0]=new android.location.LocationListener(){
+   @Override public void onLocationChanged(android.location.Location loc){
+    if(!ref[0].isShowing()||geocoding[0]||loc==null)return;
+    if(best[0]==null||loc.getAccuracy()<best[0].getAccuracy())best[0]=loc;
+    if(loc.hasAccuracy()&&loc.getAccuracy()<=100)resolve.accept(loc);
+   }
+   @Override public void onProviderEnabled(String provider){}
+   @Override public void onProviderDisabled(String provider){}
+   @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+  };
+  boolean started=false;String[] providers=fine?new String[]{android.location.LocationManager.NETWORK_PROVIDER,android.location.LocationManager.GPS_PROVIDER}:new String[]{android.location.LocationManager.NETWORK_PROVIDER};
+  for(String provider:providers){
+   try{if(!lm.isProviderEnabled(provider))continue;
+    android.location.Location cached=lm.getLastKnownLocation(provider);
+    if(cached!=null&&SystemClock.elapsedRealtimeNanos()-cached.getElapsedRealtimeNanos()<=120000000000L&&cached.hasAccuracy()&&cached.getAccuracy()<=100){resolve.accept(cached);return;}
+    lm.requestLocationUpdates(provider,0L,0f,listener[0],Looper.getMainLooper());started=true;
+   }catch(Exception ignored){}
+  }
+  if(!started)deadline[0].run();
  }
  private void persist(){prefs.edit().putString("addresses",addresses.toString()).putInt("selectedAddress",selected).putString("group",group).apply();}
  private void selectAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;selected=i;group=a.optString("group","");String next=a.optString("region","kyiv-region");boolean changed=!next.equals(region);if(changed){region=next;loadCache(region);lastAttempt=0;message="";}persist();render();if(changed||fetched==0)refresh(false,false);}
