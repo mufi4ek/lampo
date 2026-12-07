@@ -24,6 +24,9 @@ class Reports:
     def _clean(self, db, now):
         db.execute("DELETE FROM reports WHERE updated <= ?", (now-WINDOW,))
 
+    def purge(self):
+        with closing(sqlite3.connect(self.database)) as db,db:self._clean(db,int(time.time()))
+
     def _interval(self,db,region,group,epoch):
         db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND epoch<>?",(region,group,epoch))
 
@@ -48,6 +51,7 @@ class Reports:
         voter = hashlib.sha256(token.encode("ascii")).hexdigest()
         with closing(sqlite3.connect(self.database)) as db, db:
             self._clean(db, now)
+            self._interval(db,region,group,epoch)
             db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND voter=?", (region,group,voter))
             return self._counts(db,region,group)
 
