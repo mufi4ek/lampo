@@ -10,6 +10,7 @@ import java.util.Arrays;
 
 public final class ScheduleWidget extends AppWidgetProvider {
  static SharedPreferences config(Context c){return c.getSharedPreferences("lampo_widgets",Context.MODE_PRIVATE);}
+ static java.util.Set<String> regions(Context c){java.util.Set<String> out=new java.util.LinkedHashSet<>();AppWidgetManager m=AppWidgetManager.getInstance(c);for(int id:m.getAppWidgetIds(new ComponentName(c,ScheduleWidget.class))){String r=config(c).getString(id+"_region","");if(!r.isEmpty())out.add(r);}return out;}
  static void refresh(Context c){AppWidgetManager m=AppWidgetManager.getInstance(c);for(int id:m.getAppWidgetIds(new ComponentName(c,ScheduleWidget.class)))update(c,m,id);}
  static String time(int i){return Schedule.time(i);}
  static void update(Context c,AppWidgetManager m,int id){
@@ -31,5 +32,5 @@ public final class ScheduleWidget extends AppWidgetProvider {
   Intent open=new Intent(c,MainActivity.class);if(!region.isEmpty())open.setData(android.net.Uri.parse("https://lampo-svit.pp.ua/share/"+region+"/"+group));open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);v.setOnClickPendingIntent(R.id.widget_root,PendingIntent.getActivity(c,id,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));m.updateAppWidget(id,v);
  }
  @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)update(c,m,id);}
- @Override public void onDeleted(Context c,int[] ids){SharedPreferences.Editor e=config(c).edit();for(int id:ids)e.remove(id+"_region").remove(id+"_group").remove(id+"_expanded");e.apply();}
+ @Override public void onDeleted(Context c,int[] ids){SharedPreferences.Editor e=config(c).edit();for(int id:ids)e.remove(id+"_region").remove(id+"_group").remove(id+"_expanded");e.apply();Alerts.configure(c,false);}
 }
