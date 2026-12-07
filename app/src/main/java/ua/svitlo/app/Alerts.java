@@ -105,8 +105,8 @@ final class Alerts {
  }
  static JSONObject fetch(Context c,String region)throws Exception{
   if(!region.matches("[a-z0-9-]{1,40}"))throw new IOException("Invalid region");
-  String token=settings(c).getString("apiToken","");if(token.isEmpty())throw new IOException("No access key");
-  HttpURLConnection h=(HttpURLConnection)new URL(API+region+".json").openConnection();h.setInstanceFollowRedirects(false);h.setConnectTimeout(7000);h.setReadTimeout(9000);h.setRequestProperty("Authorization","Bearer "+token);h.setRequestProperty("Accept-Encoding","gzip");h.setRequestProperty("User-Agent","Lampo-Android/0.5");
+  
+  HttpURLConnection h=(HttpURLConnection)new URL(API+region+".json").openConnection();h.setInstanceFollowRedirects(false);h.setConnectTimeout(7000);h.setReadTimeout(9000);ApiAuth.apply(c,h);h.setRequestProperty("Accept-Encoding","gzip");h.setRequestProperty("User-Agent","Lampo-Android/0.5");
   try{if(h.getResponseCode()!=200)throw new IOException("HTTP "+h.getResponseCode());try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw;ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>2*1024*1024)throw new IOException("Large response");b.write(buf,0,n);}return new JSONObject(b.toString("UTF-8"));}}finally{h.disconnect();}
  }
  private Alerts(){}
