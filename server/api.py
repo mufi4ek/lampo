@@ -16,6 +16,9 @@ from normalize import normalize, has_today, should_replace, timestamp
 from feeds import FEEDS, DTEK, fetch_mirror
 from push import Push
 from access import Devices, Limits, AppCheck
+from reports import Reports, TOKEN, GROUP
+from usage import Usage
+import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
 OPS = {ALIASES.get(op.id,op.id):op for op in OPERATORS}
@@ -174,6 +177,48 @@ async def address(request):
         LOG.info("Address source %s unavailable (%s)",op.id,type(exc).__name__)
         return reply({"error":"Довідник оператора тимчасово недоступний."})
 
+async def community(request):
+    try:
+        obj=await request.json()
+        region,group,token,state=(obj.get(k,"") for k in ("region","group","token","state"))
+        if not all(isinstance(v,str) for v in (region,group,token,state)) or region not in OPS or not GROUP.fullmatch(group) or not TOKEN.fullmatch(token):
+            raise ValueError()
+        op=OPS[region]
+        data=read(region)
+        groups={"GPV"+g for g in op.groups}
+        if data:
+            for day in data.get("fact",{}).get("data",{}).values():
+                groups.update(day)
+        if group not in groups:
+            raise ValueError()
+        # Limit both network identity and installation; counts are aggregate only.
+        if not request.app["limits"].allow(("report",request.remote,token),12,60):
+            return reply({"error":"Too many requests"},429)
+        reports=request.app["reports"]
+        if state=="read": result=reports.counts(region,group)
+        elif state=="clear": result=reports.clear(region,group,token)
+        elif state in ("on","off"): result=reports.record(region,group,token,state)
+        else: raise ValueError()
+        return reply(result)
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid report"},400)
+
+async def usage(request):
+    try:
+        obj=await request.json()
+        request.app["usage"].record(obj.get("id"),obj.get("version"))
+        return reply({"ok":True})
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid usage"},400)
+
+async def usage_stats(request):
+    # Separate read-only credential; not an app/beta token.
+    secret=os.environ.get("LAMPO_USAGE_ADMIN_TOKEN","")
+    provided=request.headers.get("Authorization","")
+    if len(secret)<32 or not hmac.compare_digest(provided,"Bearer "+secret):
+        return reply({"error":"Unauthorized"},401,{"Cache-Control":"no-store"})
+    return reply(request.app["usage"].stats(),headers={"Cache-Control":"no-store"})
+
 async def lifecycle(app):
     async with new_session() as session:
         app["session"]=session
@@ -190,7 +235,7 @@ async def lifecycle(app):
 
 @web.middleware
 async def access_control(request,handler):
-    if request.path=="/health":
+    if request.path in ("/health","/usage/stats"):
         return await handler(request)
     limits=request.app["limits"]
     # Only trust the reverse proxy's overwritten header on the loopback listener.
@@ -235,6 +280,11 @@ def create_app():
     app["address_gate"]=asyncio.Semaphore(2)
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
+    app["reports"]=Reports(CACHE/"reports.sqlite3")
+    app["usage"]=Usage(CACHE/"usage.sqlite3")
+    app.router.add_post("/reports",community)
+    app.router.add_post("/usage",usage)
+    app.router.add_get("/usage/stats",usage_stats)
     app["app_check"]=AppCheck()
     app["push"]=Push(CACHE/"push.sqlite3",read,OPS)
     app.router.add_post("/push/register",app["push"].register)
