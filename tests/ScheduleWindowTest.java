@@ -11,7 +11,7 @@ final class ScheduleWindowTest {
   check(w.state==Schedule.ON);check(w.start==43);check(w.end==52);check(w.next==Schedule.OFF);check(w.nextEnd==61);
   check(w.target(now)==now.toLocalDate().plusDays(1).atTime(2,0).atZone(Schedule.ZONE).toInstant().toEpochMilli());
   check(ScheduleWindow.duration(w.target(now)-now.toInstant().toEpochMilli()).equals("2 год 26 хв"));
-  check(ScheduleWindow.time(52).equals("завтра 02:00"));
+  check(ScheduleWindow.time(52).equals("02:00 завтра"));
   check(ScheduleWindow.count(tomorrow,Schedule.OFF)==9);check(ScheduleWindow.count(tomorrow,Schedule.UNKNOWN)==35);
   check(ScheduleWindow.hasData(tomorrow));
   int[] empty=new int[48];check(!ScheduleWindow.hasData(empty));
@@ -19,7 +19,9 @@ final class ScheduleWindowTest {
   tomorrow[0]=Schedule.MAYBE;w=new ScheduleWindow(today,tomorrow,47);check(w.target(now)==0);
   w=new ScheduleWindow(empty,empty,47);check(w.state==Schedule.UNKNOWN);check(w.target(now)==0);
   Arrays.fill(today,Schedule.ON);Arrays.fill(tomorrow,Schedule.ON);w=new ScheduleWindow(today,tomorrow,47);check(w.end==96);check(w.target(now)==0);
-  check(ScheduleWindow.range(43,96).equals("21:30–24:00 (завтра)"));
+  check(ScheduleWindow.range(43,96).equals("21:30–24:00 завтра"));
+  check(ScheduleWindow.range(52,61).equals("02:00–06:30 завтра"));
+  check(ScheduleWindow.range(43,52).equals("21:30–02:00 завтра"));
   System.out.println("Schedule window: "+assertions+" assertions passed");
  }
 }
