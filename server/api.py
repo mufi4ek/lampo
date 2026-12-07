@@ -11,7 +11,8 @@ from pathlib import Path
 from aiohttp import web
 from ua_outages import OPERATORS, AddressSource, Fetcher, now_kyiv
 from ua_outages.http import new_session, CachingFetcher, ResponseCache, Throttle
-from normalize import normalize, has_today, should_replace
+from normalize import normalize, has_today, should_replace, timestamp
+from feeds import FEEDS, DTEK, fetch_mirror
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
 OPS = {ALIASES.get(op.id,op.id):op for op in OPERATORS}
@@ -46,39 +47,53 @@ def store(region,data):
 async def refresh(session,region,op):
     now=now_kyiv()
     previous=read(region)
-    for src in op.sources:
-        if isinstance(src,AddressSource):
-            continue  # Per-address sources are not a universal region schedule.
+    candidates=[]
+    if region in FEEDS:
         try:
-            result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),90)
-            data=normalize(region,result,op.name+" · "+src.name,now)
-            if not has_today(data,now) or not should_replace(previous,data,now):
+            candidates.append(await asyncio.wait_for(fetch_mirror(session,region,now),25))
+        except Exception as exc:
+            LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
+    # DTEK and CEK: keep their explicit operator feeds; never substitute YASNO.
+    if region not in DTEK and region != "cek" and not candidates:
+        for src in op.sources:
+            if isinstance(src,AddressSource):
                 continue
+            try:
+                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
+                data=normalize(region,result,op.name+" · "+src.name,now)
+                if has_today(data,now) and timestamp(data):
+                    data["sourceKind"]="operator"
+                    candidates.append(data)
+                    break
+            except Exception as exc:
+                LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
+    for data in sorted(candidates,key=timestamp,reverse=True):
+        if has_today(data,now) and should_replace(previous,data,now):
             store(region,data)
             return True
-        except Exception as exc:
-            LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     if previous and previous.get("lastUpdateStatus",{}).get("ok",True):
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
         store(region,previous)
     return False
 
 async def collector(app):
-    # At most two operators simultaneously; each operator respects its polling interval.
-    due={}
-    gate=asyncio.Semaphore(2)
+    # Independent per-region tasks; only three simultaneous network requests.
+    gate=asyncio.Semaphore(3)
     async def one(region,op):
-        async with gate:
+        while True:
             try:
-                await refresh(app["session"],region,op)
-            finally:
-                due[region]=asyncio.get_running_loop().time()+max(POLL,op.poll_interval)
-    while True:
-        clock=asyncio.get_running_loop().time()
-        pending=[one(r,o) for r,o in OPS.items() if o.available and clock>=due.get(r,0)]
-        if pending:
-            await asyncio.gather(*pending,return_exceptions=True)
-        await asyncio.sleep(15)
+                async with gate:
+                    await refresh(app["session"],region,op)
+            except Exception:
+                LOG.exception("Collector failure: %s",region)
+            await asyncio.sleep(max(POLL,op.poll_interval))
+    tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
+           if r in FEEDS or (o.available and not o.by_address)]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks: task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
 
 def reply(data,status=200,headers=None):
     response=web.json_response(data,status=status,headers=headers,dumps=lambda x:json.dumps(x,ensure_ascii=False,separators=(",",":")))
@@ -86,9 +101,24 @@ def reply(data,status=200,headers=None):
     return response
 
 async def catalog(request):
-    return reply({"regions":[{"id":r,"name":op.name,"site":op.site,"groups":list(op.groups),
-                  "available":op.available and not op.by_address,"address":op.lookup is not None,
-                  "note":op.note,"cached":read(r) is not None} for r,op in OPS.items()]})
+    now=now_kyiv()
+    rows=[]
+    for r,op in OPS.items():
+        d=read(r)
+        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False))
+        groups=set()
+        if d:
+            for day in d["fact"]["data"].values(): groups.update(day.keys())
+        rows.append({"id":r,"name":op.name,"site":op.site,
+                     "groups":sorted(groups) if groups else ["GPV"+g for g in op.groups],
+                     "available":r in FEEDS or (op.available and not op.by_address),
+                     "address":op.lookup is not None,"note":op.note,"cached":d is not None,
+                     "current":current,"source":d.get("source") if d else None})
+    return reply({"regions":rows})
+
+async def health(request):
+    return reply({"ok":True,"service":"Lampo","cached":sum(read(r) is not None for r in OPS),
+                  "regions":len(OPS)})
 
 async def schedule(request):
     region=request.match_info["region"]
@@ -155,6 +185,7 @@ def create_app():
     app["throttles"]={o.id:Throttle(o.lookup.request_gap) for o in OPS.values() if o.lookup}
     app["address_gate"]=asyncio.Semaphore(2)
     app.cleanup_ctx.append(lifecycle)
+    app.router.add_get("/health",health)
     app.router.add_get("/catalog",catalog)
     app.router.add_get("/address",address)
     app.router.add_get("/{region:[a-z0-9-]+}.json",schedule)
