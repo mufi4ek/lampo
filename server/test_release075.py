@@ -46,6 +46,9 @@ class ReleaseTests(unittest.TestCase):
         r=Reports(self.path/"reports.db")
         for t in ("a","b","c"):r.record("kyiv-region","GPV5.2",t*32,"on",100,epoch="A")
         self.assertEqual(r.counts("kyiv-region","GPV5.2",101,epoch="A")["on"],3)
+        self.assertEqual(r.counts("kyiv-region","GPV5.2",101,epoch="A",token="a"*32)["myState"],"on")
+        self.assertEqual(r.counts("kyiv-region","GPV5.2",101,epoch="A",token="d"*32)["myState"],"")
+        self.assertEqual(r.counts("kyiv-region","GPV5.2",101,epoch="A")["myState"],"")
         self.assertFalse(r.clear("kyiv-region","GPV5.2","a"*32,101,epoch="A")["enough"])
         self.assertFalse(r.counts("kyiv-region","GPV5.2",102,epoch="B")["enough"])
 if __name__=="__main__":
