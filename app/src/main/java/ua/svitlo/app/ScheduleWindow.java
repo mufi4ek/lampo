@@ -18,8 +18,8 @@ final class ScheduleWindow {
  static int count(int[] cells,int state){int n=0;for(int x:cells)if(x==state)n++;return n;}
  static boolean definite(int s){return s==Schedule.ON||s==Schedule.OFF;}
  boolean confirmedChange(){return definite(state)&&definite(next)&&end<96&&state!=next;}
- static String time(int i){return (i>=48?"завтра ":"")+Schedule.time(i%48);}
- static String range(int a,int b){return time(a)+"–"+(b==96?"24:00 (завтра)":time(b));}
+ static String time(int i){return Schedule.time(i%48)+(i>=48?" завтра":"");}
+ static String range(int a,int b){if(a>=48)return Schedule.time(a-48)+"–"+Schedule.time(b-48)+" завтра";return Schedule.time(a)+"–"+(b<48?Schedule.time(b):b==48?"24:00":Schedule.time(b-48)+" завтра");}
  static ZonedDateTime boundary(LocalDate day,int i){return day.plusDays(i/48).atStartOfDay().plusMinutes((i%48)*30L).atZone(Schedule.ZONE);}
  long target(ZonedDateTime now){
   if(!confirmedChange())return 0;
