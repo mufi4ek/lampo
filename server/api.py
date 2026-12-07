@@ -259,6 +259,14 @@ async def usage(request):
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid usage"},400)
 
+async def usage_remove(request):
+    try:
+        obj=await request.json()
+        request.app["usage"].remove(obj.get("id"))
+        return reply({"ok":True})
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid usage"},400)
+
 async def usage_stats(request):
     # Separate read-only credential; not an app/beta token.
     secret=os.environ.get("LAMPO_USAGE_ADMIN_TOKEN","")
@@ -359,6 +367,7 @@ def create_app():
     app.router.add_get("/shares/{token:[A-Za-z0-9_-]{43}}",share_get)
     app.router.add_post("/reports",community)
     app.router.add_post("/usage",usage)
+    app.router.add_post("/usage/remove",usage_remove)
     app.router.add_get("/usage/stats",usage_stats)
     app["app_check"]=AppCheck()
     app["push"]=Push(CACHE/"push.sqlite3",read,OPS)
