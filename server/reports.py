@@ -42,7 +42,7 @@ class Reports:
                        ON CONFLICT(region,subgroup,voter) DO UPDATE SET
                        state=excluded.state, updated=excluded.updated, epoch=excluded.epoch""",
                        (region,group,voter,state,now,epoch))
-            return self._counts(db,region,group)
+            return self._counts(db,region,group,voter)
 
     def clear(self, region, group, token, now=None, epoch=""):
         if not TOKEN.fullmatch(token) or not GROUP.fullmatch(group):
@@ -53,21 +53,23 @@ class Reports:
             self._clean(db, now)
             self._interval(db,region,group,epoch)
             db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND voter=?", (region,group,voter))
-            return self._counts(db,region,group)
+            return self._counts(db,region,group,voter)
 
-    def counts(self, region, group, now=None, epoch=""):
+    def counts(self, region, group, now=None, epoch="", token=None):
         now = int(time.time() if now is None else now)
         with closing(sqlite3.connect(self.database)) as db, db:
             self._clean(db, now)
             self._interval(db,region,group,epoch)
-            return self._counts(db,region,group)
+            return self._counts(db,region,group,hashlib.sha256(token.encode("ascii")).hexdigest() if isinstance(token,str) and TOKEN.fullmatch(token) else None)
 
     @staticmethod
-    def _counts(db,region,group):
+    def _counts(db,region,group,voter=None):
         counts = dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? GROUP BY state",(region,group)))
         total = sum(counts.values())
         # Do not expose a single installation's state to other users.
-        return {"on":counts.get("on",0) if total>=3 else None,
+        own=db.execute("SELECT state FROM reports WHERE region=? AND subgroup=? AND voter=?",(region,group,voter)).fetchone() if voter else None
+        return {"myState":own[0] if own else "",
+                "on":counts.get("on",0) if total>=3 else None,
                 "off":counts.get("off",0) if total>=3 else None,
                 "enough":total>=3,"windowMinutes":WINDOW//60,
                 "lastUpdated":db.execute("SELECT MAX(updated) FROM reports WHERE region=? AND subgroup=?",(region,group)).fetchone()[0] if total>=3 else None}
