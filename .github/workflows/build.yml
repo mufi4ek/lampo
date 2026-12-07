@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/0.7.5']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,12 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Run schedule and server tests
+        run: |
+          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java tests/ScheduleTest.java
+          java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleTest
+          cd server
+          python3 -m unittest test_reports
       - name: Build permanently signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}
