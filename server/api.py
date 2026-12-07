@@ -242,7 +242,9 @@ async def community(request):
             return reply({"error":"Too many requests"},429)
         reports=request.app["reports"]
         epoch,scheduled=report_interval(data,group)
-        if state=="read": result=reports.counts(region,group,epoch=epoch)
+        if state in ("on","off") and not request.app["limits"].allow(("report-write",request.get("client_ip","unknown")),40,300):
+            return reply({"error":"Too many reports"},429)
+        if state=="read": result=reports.counts(region,group,epoch=epoch,token=token)
         elif state=="clear": result=reports.clear(region,group,token,epoch=epoch)
         elif state in ("on","off"): result=reports.record(region,group,token,state,epoch=epoch)
         else: raise ValueError()
