@@ -14,6 +14,7 @@ from ua_outages import OPERATORS, AddressSource, Fetcher, now_kyiv
 from ua_outages.http import new_session, CachingFetcher, ResponseCache, Throttle
 from normalize import normalize, has_today, should_replace, timestamp
 from feeds import FEEDS, DTEK, fetch_mirror
+from push import Push
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
 OPS = {ALIASES.get(op.id,op.id):op for op in OPERATORS}
@@ -119,7 +120,7 @@ async def catalog(request):
 
 async def health(request):
     return reply({"ok":True,"service":"Lampo","cached":sum(read(r) is not None for r in OPS),
-                  "regions":len(OPS)})
+                  "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
     region=request.match_info["region"]
@@ -176,9 +177,14 @@ async def lifecycle(app):
     async with new_session() as session:
         app["session"]=session
         task=asyncio.create_task(collector(app))
-        yield
-        task.cancel()
-        await asyncio.gather(task,return_exceptions=True)
+        push_task=asyncio.create_task(app["push"].loop(session))
+        try:
+            yield
+        finally:
+            task.cancel()
+            push_task.cancel()
+            await asyncio.gather(task,push_task,return_exceptions=True)
+            app["push"].db.close()
 
 @web.middleware
 async def access_control(request,handler):
@@ -202,6 +208,8 @@ def create_app():
     app["address_cache"]=ResponseCache(ttl=300,max_bytes=4*1024*1024,max_entries=512)
     app["throttles"]={o.id:Throttle(o.lookup.request_gap) for o in OPS.values() if o.lookup}
     app["address_gate"]=asyncio.Semaphore(2)
+    app["push"]=Push(CACHE/"push.sqlite3",read,OPS)
+    app.router.add_post("/push/register",app["push"].register)
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get("/health",health)
     app.router.add_get("/catalog",catalog)
