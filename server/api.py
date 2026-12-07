@@ -19,6 +19,7 @@ from access import Devices, Limits, AppCheck
 from reports import Reports, TOKEN, GROUP
 from usage import Usage
 from shares import Shares
+from reliability import suspension, revision, checked_at, source_matrix
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -75,11 +76,15 @@ async def refresh(session,region,op):
             except Exception as exc:
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     for data in sorted(candidates,key=timestamp,reverse=True):
-        if has_today(data,now) and should_replace(previous,data,now):
+        if has_today(data,now) and timestamp(data)>0 and timestamp(data)<=now.timestamp()+300 and should_replace(previous,data,now):
+            data["checkedAt"]=int(now.timestamp())
+            data["scheduleSuspended"]=suspension(data)
+            data["revision"]=revision(data)
             store(region,data)
             return True
     if previous and previous.get("lastUpdateStatus",{}).get("ok",True):
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
+        previous["revision"]=revision(previous)
         store(region,previous)
     return False
 
@@ -112,7 +117,7 @@ async def catalog(request):
     rows=[]
     for r,op in OPS.items():
         d=read(r)
-        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False))
+        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and not suspension(d) and now.timestamp()-checked_at(d)<1800)
         groups=set()
         if d:
             for day in d["fact"]["data"].values(): groups.update(day.keys())
@@ -120,7 +125,7 @@ async def catalog(request):
                      "groups":sorted(groups) if groups else ["GPV"+g for g in op.groups],
                      "available":r in FEEDS or (op.available and not op.by_address),
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
-                     "current":current,"source":d.get("source") if d else None})
+                     "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":suspension(d)})
     return reply({"regions":rows})
 
 async def health(request):
@@ -134,9 +139,15 @@ async def schedule(request):
     data=read(region)
     if not data:
         return reply({"error":"Графік ще недоступний"},503)
+    checked=checked_at(data)
+    # Keep the ETag stable when only the collector verification time changes.
+    data=dict(data)
+    data.pop("checkedAt",None)
+    data["scheduleSuspended"]=suspension(data)
+    data["revision"]=revision(data)
     raw=json.dumps(data,ensure_ascii=False,separators=(",",":")).encode()
     etag='"'+hashlib.sha256(raw).hexdigest()+'"'
-    headers={"ETag":etag,"Cache-Control":"public, max-age=60"}
+    headers={"ETag":etag,"Cache-Control":"private, no-store","X-Lampo-Checked-At":str(checked)}
     if request.headers.get("If-None-Match")==etag:
         return web.Response(status=304,headers=headers)
     res=web.Response(body=raw,content_type="application/json",headers=headers)
@@ -220,7 +231,7 @@ def report_interval(data,group):
     state=cells[at]
     start=at
     while start>0 and cells[start-1]==state:start-=1
-    fresh=bool(data and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400)
+    fresh=bool(data and not suspension(data) and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400)
     return f"{day}:{start}:{state}",int(state) if fresh else 0
 
 async def community(request):
