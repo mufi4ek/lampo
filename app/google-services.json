@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "793244762925",
+    "project_id": "lampo-svit",
+    "storage_bucket": "lampo-svit.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:793244762925:android:ca5a5712552a08645589a4",
+        "android_client_info": {
+          "package_name": "ua.lampa.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBI3n6lU63fNiZqdvgeBdoT7cdLmiBF9o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
