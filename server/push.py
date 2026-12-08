@@ -2,7 +2,7 @@
 import asyncio, hashlib, hmac, json, logging, os, re, sqlite3, time
 from datetime import datetime, timedelta
 from normalize import KYIV, timestamp, has_today
-from reliability import suspension, revision
+from reliability import suspension, revision, checked_at
 from aiohttp import web
 
 LOG=logging.getLogger("lampo.push")
@@ -30,27 +30,75 @@ def changed(old,new,group,now):
         start=now.hour*2+now.minute//30+1 if day==0 else 0
         if any(x!="0" and y!="0" and x!=y for x,y in zip(a[start:],b[start:])):return True
     return False
+def bounded(value,default,minimum,maximum):
+    return value if type(value) is int and minimum<=value<=maximum else default
+
+def leads(p,restore=False):
+    key="restoreLeads" if restore else "leads"
+    fallback=bounded(p.get("restoreMinutes" if restore else "minutes"),15,1,180)
+    raw=p.get(key)
+    if not isinstance(raw,list):return [fallback]
+    return sorted({x for x in raw[:30] if type(x) is int and 1<=x<=180})[:5] or [fallback]
+
+def clean_pref(p):
+    modern=p.get("multi") is True
+    result={"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,
+            "minutes":30 if p.get("minutes")==30 else 15,"restore":p.get("restore") is True,"restoreMinutes":30 if p.get("restoreMinutes")==30 else 15,"refresh":p.get("refresh") is True}
+    if modern:
+        result.update(multi=True,leads=leads(p),restoreLeads=leads(p,True),cancel=p.get("cancel") is True,tomorrow=p.get("tomorrow") is True,charge=p.get("charge") is True,
+                      chargeDuration=bounded(p.get("chargeDuration"),180,30,720),chargeLead=bounded(p.get("chargeLead"),60,1,180))
+    return result
+
 def events(data,old,p,now):
-    region,group=p["region"],p["group"]
+    group=p["group"]
     if not data or not data.get("lastUpdateStatus",{}).get("ok") or not has_today(data,now):return
+    checked=checked_at(data)
+    if checked and not 0<=now.timestamp()-checked<=1800:return
+    if not 0<timestamp(data)<=now.timestamp()+300 or now.timestamp()-timestamp(data)>86400:return
     t=notice(data)
-    if p["emergency"] and emergency(t):
+    if p.get("emergency") and emergency(t):
         yield ("emergency",hashlib.sha256(t.encode()).hexdigest(),"Повідомлення оператора",t[:700],1800)
-    if p["changes"] and old and timestamp(old)>0 and changed(old,data,group,now):
-        yield ("change",str(int(timestamp(data)*1000)),"Графік змінився","Перевір оновлені години у Лампо.",1800)
     if suspension(data):return
+    if old and timestamp(old)>0 and not suspension(old) and old.get("lastUpdateStatus",{}).get("ok"):
+        if p.get("changes") and changed(old,data,group,now):
+            yield ("change",str(int(timestamp(data)*1000)),"Графік змінився","Перевір оновлені години у ЛампоСвіт.",1800)
+        tomorrow=now.date()+timedelta(days=1)
+        if p.get("tomorrow") and set(slots(old,group,tomorrow))=={"0"} and set(slots(data,group,tomorrow))!={"0"}:
+            yield ("tomorrow",tomorrow.isoformat(),"Графік на завтра опубліковано",tomorrow.strftime("%d.%m"),1800)
+        if p.get("cancel"):
+            for day in range(2):
+                date=now.date()+timedelta(days=day)
+                before,after=slots(old,group,date),slots(data,group,date)
+                first=now.hour*2+now.minute//30+1 if day==0 else 0
+                i=0
+                while i<48:
+                    j=i+1
+                    while j<48 and before[j]==before[i]:j+=1
+                    if i>=first and before[i]=="2" and after[i:j]=="1"*(j-i):
+                        start=datetime.combine(date,datetime.min.time(),KYIV)+timedelta(minutes=i*30)
+                        yield ("cancel",str(int(start.timestamp()*1000)),"Відключення скасовано за графіком",date.strftime("%d.%m")+" "+f"{i//2:02d}:{i%2*30:02d}–{j//2:02d}:{j%2*30:02d}",1800)
+                    i=j
     last=slots(data,group,now.date()-timedelta(days=1))[-1]
-    for day in range(2):
-        date=now.date()+timedelta(days=day)
-        for i,state in enumerate(slots(data,group,date)):
-            kind="before" if state=="2" and last not in ("0","2") else "restore" if state=="1" and last=="2" else None
-            last=state
-            if not kind or not p.get(kind,False):continue
-            outage=datetime.combine(date,datetime.min.time(),KYIV)+timedelta(minutes=i*30)
-            seconds=int((outage-now).total_seconds())
-            lead=p.get("restoreMinutes",15) if kind=="restore" else p["minutes"]
-            if 0<seconds<=lead*60:
-                yield (kind,str(int(outage.timestamp()*1000)),"Скоро увімкнення світла" if kind=="restore" else "Скоро відключення світла","За графіком — о "+outage.strftime("%H:%M"),seconds)
+    all_slots=slots(data,group,now.date())+slots(data,group,now.date()+timedelta(days=1))
+    for i,state in enumerate(all_slots):
+        kind="before" if state=="2" and last=="1" else "restore" if state=="1" and last=="2" else None
+        last=state
+        if not kind:continue
+        outage=datetime.combine(now.date()+timedelta(days=i//48),datetime.min.time(),KYIV)+timedelta(minutes=i%48*30)
+        seconds=int(outage.timestamp()-now.timestamp())
+        if seconds<=0:continue
+        value=str(int(outage.timestamp()*1000))
+        if p.get(kind):
+            lead=next((x for x in leads(p,kind=="restore") if seconds<=x*60),None)
+            if lead:
+                event=value+":"+str(lead) if p.get("multi") else value
+                yield (kind,event,"Скоро увімкнення світла" if kind=="restore" else "Скоро відключення світла","За графіком — о "+outage.strftime("%H:%M"),seconds)
+        if kind=="before" and p.get("charge"):
+            end=i
+            while end<96 and all_slots[end]=="2":end+=1
+            lead=p.get("chargeLead",60)
+            if (end-i)*30>=p.get("chargeDuration",180) and seconds<=lead*60:
+                yield ("charge",value+":"+str(lead),"Час зарядити пристрої","За графіком тривале відключення о "+outage.strftime("%H:%M"),seconds)
 class Push:
     def __init__(self,path,read,regions):
         self.read=read;self.regions=set(regions);self.db=sqlite3.connect(path)
@@ -80,7 +128,7 @@ class Push:
             clean=[]
             for p in prefs:
                 if p["region"] not in self.regions or not GROUP.fullmatch(p["group"]):raise ValueError()
-                clean.append({"region":p["region"],"group":p["group"],"before":p.get("before") is True,"changes":p.get("changes") is True,"emergency":p.get("emergency") is True,"minutes":30 if p.get("minutes")==30 else 15,"restore":p.get("restore") is True,"restoreMinutes":30 if p.get("restoreMinutes")==30 else 15,"refresh":p.get("refresh") is True})
+                clean.append(clean_pref(p))
         except (ValueError,KeyError,TypeError,AttributeError):
             return web.json_response({"error":"Invalid registration"},status=400)
         if not self.credentials:return web.json_response({"error":"Push not configured"},status=503)
@@ -94,6 +142,20 @@ class Push:
             if clean:self.db.execute("INSERT INTO devices VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,prefs=excluded.prefs,updated=excluded.updated",(device,token,json.dumps(clean),int(time.time())))
             else:self.db.execute("DELETE FROM devices WHERE id=?",(device,))
         return web.json_response({"ok":True})
+    async def test(self,request):
+        try:
+            body=await request.json()
+            device,secret,nonce=(body[k] for k in ("device","secret","nonce"))
+            if not re.fullmatch(r"[a-f0-9-]{36}",device) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",secret) or not re.fullmatch(r"[a-f0-9]{32}",nonce):raise ValueError()
+        except (ValueError,KeyError,TypeError,AttributeError):
+            return web.json_response({"error":"Invalid test"},status=400)
+        row=self.db.execute("SELECT devices.token,device_secrets.hash FROM devices JOIN device_secrets USING(id) WHERE id=?",(device,)).fetchone()
+        if not row or not hmac.compare_digest(row[1],hashlib.sha256(secret.encode()).hexdigest()):return web.json_response({"error":"Not registered"},status=403)
+        if not request.app["limits"].allow(("push-test",device),2,120):return web.json_response({"error":"Too many tests"},status=429)
+        if not self.credentials:return web.json_response({"error":"Push not configured"},status=503)
+        try:ok=await self.send(request.app["session"],row[0],{"kind":"test","event":nonce,"title":"Тест Firebase","body":"Тестове сповіщення"},120)
+        except Exception:ok=False
+        return web.json_response({"accepted":ok},status=200 if ok else 503)
     async def send(self,session,token,data,ttl):
         if not self.credentials.valid:
             from google.auth.transport.requests import Request
