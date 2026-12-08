@@ -14,7 +14,8 @@ final class Motion {
  static void enter(View v,float offset){v.animate().cancel();if(!enabled(v.getContext())){v.setAlpha(1);v.setTranslationY(0);return;}v.setAlpha(.65f);v.setTranslationY(offset);v.animate().alpha(1).translationY(0).setDuration(190).setInterpolator(new DecelerateInterpolator(1.5f)).start();}
  static void expand(ViewGroup root){if(!enabled(root.getContext())||!root.isLaidOut())return;TransitionSet t=new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER);t.addTransition(new ChangeBounds());t.addTransition(new Fade());t.setDuration(200);t.setInterpolator(new DecelerateInterpolator(1.5f));TransitionManager.beginDelayedTransition(root,t);}
  static void press(View v){
-  if(!enabled(v.getContext())||!v.isClickable()||v instanceof EditText||v instanceof ScrollView||v instanceof HorizontalScrollView)return;
+  if(!v.isClickable()||v instanceof EditText||v instanceof ScrollView||v instanceof HorizontalScrollView)return;
+  if(!enabled(v.getContext())){v.setStateListAnimator(null);v.setScaleX(1f);v.setScaleY(1f);return;}
   StateListAnimator states=new StateListAnimator();states.addState(new int[]{android.R.attr.state_pressed,android.R.attr.state_enabled},scale(v,.98f,90));states.addState(new int[]{},scale(v,1f,145));v.setStateListAnimator(states);
  }
  private static Animator scale(View v,float scale,long time){ObjectAnimator a=ObjectAnimator.ofPropertyValuesHolder(v,PropertyValuesHolder.ofFloat(View.SCALE_X,scale),PropertyValuesHolder.ofFloat(View.SCALE_Y,scale));a.setDuration(time);a.setInterpolator(new DecelerateInterpolator(1.5f));return a;}
