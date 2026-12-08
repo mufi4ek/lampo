@@ -69,8 +69,9 @@ class Reports:
         # Do not expose a single installation's state to other users.
         own=db.execute("SELECT state,updated FROM reports WHERE region=? AND subgroup=? AND voter=?",(region,group,voter)).fetchone() if voter else None
         agreement=max(counts.values(),default=0)/total if total else 0
-        fresh=db.execute("SELECT COUNT(*) FROM reports WHERE region=? AND subgroup=? AND updated>?",(region,group,int(time.time())-600)).fetchone()[0]
-        trust="high" if total>=5 and agreement>=0.8 and fresh>=5 else "medium" if total>=3 and agreement>=0.67 else "low"
+        fresh=dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? AND updated>? GROUP BY state",(region,group,int(time.time())-600)))
+        majority=max(counts,key=counts.get) if counts else ""
+        trust="high" if total>=5 and agreement>=0.8 and fresh.get(majority,0)>=5 else "medium" if total>=3 and agreement>=0.67 else "low"
         return {"myState":own[0] if own else "", "myUpdated":own[1] if own else None, "trust":trust if total>=self.threshold else "insufficient",
                 "on":counts.get("on",0) if total>=self.threshold else None,
                 "off":counts.get("off",0) if total>=self.threshold else None,
