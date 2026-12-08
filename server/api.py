@@ -183,6 +183,11 @@ async def address(request):
                 return reply({"error":f"Введи щонайменше {lookup.min_query} символи"})
             async with request.app["address_gate"]:
                 choices=await asyncio.wait_for(lookup.options(http,path,query.strip()),45)
+                if not choices:
+                    alt=re.sub(r"[’ʼ‘]", "\'", query.strip())
+                    alt=re.sub(r"(?iu)^(вулиця|вул\\.?|проспект|просп\\.?|провулок|пров\\.?)\\s+", "", alt)
+                    if alt!=query.strip() and len(alt)>=lookup.min_query:
+                        choices=await asyncio.wait_for(lookup.options(http,path,alt),20)
             result["options"]=[{"id":x.id,"label":x.label} for x in choices[:100]]
         return reply(result,headers={"Cache-Control":"no-store"})
     except Exception as exc:
@@ -253,16 +258,56 @@ async def community(request):
             return reply({"error":"Too many requests"},429)
         reports=request.app["reports"]
         epoch,scheduled=report_interval(data,group)
-        if state in ("on","off") and not request.app["limits"].allow(("report-write",request.get("client_ip","unknown")),40,300):
-            return reply({"error":"Too many reports"},429)
+        identity=request.get("device_identity")
+        if identity:
+            token=hashlib.sha256(("reports:"+str(identity)).encode()).hexdigest()[:32]
+        if state in ("on","off","clear"):
+            limits=request.app["limits"]
+            if not limits.allow(("report-write",request.get("client_ip","unknown")),30,300) or not limits.allow(("report-install",token),8,300):
+                return reply({"error":"Too many reports"},429)
         if state=="read": result=reports.counts(region,group,epoch=epoch,token=token)
         elif state=="clear": result=reports.clear(region,group,token,epoch=epoch)
         elif state in ("on","off"): result=reports.record(region,group,token,state,epoch=epoch)
         else: raise ValueError()
         result["scheduledState"]=scheduled
+        on,off=result.get("on") or 0,result.get("off") or 0
+        opposite=off if scheduled==1 else on if scheduled==2 else 0
+        result["discrepancy"]=bool(result["trust"]=="high" and opposite>=5 and opposite/(on+off)>=0.8)
+        result["epoch"]=epoch
         return reply(result)
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid report"},400)
+
+async def house(request):
+    # Capability code only; no physical address, membership list, search or public counts.
+    try:
+        obj=await request.json()
+        code,token,state=(obj.get(k,"") for k in ("code","token","state"))
+        if not all(isinstance(v,str) for v in (code,token,state)) or not re.fullmatch(r"[a-f0-9]{64}",code) or not TOKEN.fullmatch(token):
+            raise ValueError()
+        identity=request.get("device_identity")
+        if identity:
+            token=hashlib.sha256(("house:"+str(identity)).encode()).hexdigest()[:32]
+        limits=request.app["limits"]
+        ip=request.get("client_ip","unknown")
+        if not limits.allow(("house-read",ip),60,300) or not limits.allow(("house-token",token),30,300):
+            return reply({"error":"Too many requests"},429)
+        if state in ("on","off","clear") and (not limits.allow(("house-write",ip),25,300) or not limits.allow(("house-install-write",token),8,300)):
+            return reply({"error":"Too many reports"},429)
+        room=hashlib.sha256(code.encode()).hexdigest()
+        reports=request.app["houses"]
+        if state=="read": result=reports.counts(room,"GPV1",token=token)
+        elif state=="clear": result=reports.clear(room,"GPV1",token)
+        elif state in ("on","off"): result=reports.record(room,"GPV1",token,state)
+        else: raise ValueError()
+        on,off=result.get("on") or 0,result.get("off") or 0
+        total=on+off
+        status="unknown"
+        if total>=5 and max(on,off)>=5 and max(on,off)/total>=0.8 and result["trust"]=="high":
+            status="on" if on>off else "off"
+        return reply({"status":status,"myState":result["myState"],"myUpdated":result["myUpdated"]})
+    except (ValueError,TypeError,AttributeError):
+        return reply({"error":"Invalid request"},400)
 
 async def usage(request):
     try:
@@ -294,6 +339,7 @@ async def maintenance(app):
             app["shares"].purge()
             app["usage"].stats()
             app["reports"].purge()
+            app["houses"].purge()
         except Exception:
             LOG.exception("Maintenance failed")
         await asyncio.sleep(300)
@@ -373,12 +419,14 @@ def create_app():
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
     app["reports"]=Reports(CACHE/"reports.sqlite3")
+    app["houses"]=Reports(CACHE/"houses.sqlite3",threshold=5)
     app["usage"]=Usage(CACHE/"usage.sqlite3")
     app["shares"]=Shares(CACHE/"shares.sqlite3")
     app.router.add_post("/shares",share_create)
     app.router.add_post("/shares/revoke",share_revoke)
     app.router.add_get("/shares/{token:[A-Za-z0-9_-]{43}}",share_get)
     app.router.add_post("/reports",community)
+    app.router.add_post("/house",house)
     app.router.add_post("/usage",usage)
     app.router.add_post("/usage/remove",usage_remove)
     app.router.add_get("/usage/stats",usage_stats)
