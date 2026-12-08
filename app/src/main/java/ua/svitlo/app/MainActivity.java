@@ -13,7 +13,7 @@ public class MainActivity extends Activity {
  private static final String LAMPO_API="https://api.lampo.pp.ua";
  private static final String SITE="https://www.dtek-krem.com.ua/ua/shutdowns";
  private String region="kyiv-region",lookupRegion="kyiv-region",streetRegion="";
- private void regionPicker(java.util.function.Consumer<String> done){List<String> names=new ArrayList<>(Arrays.asList(REGION_NAMES));names.sort(java.text.Collator.getInstance(Locale.forLanguageTag("uk")));pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
+ private void regionPicker(java.util.function.Consumer<String> done){List<String> names=RegionCatalog.pickerNames();pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
  private void loadCache(String id){AddressSchedules.Snapshot s=AddressSchedules.read(this,id);data=s.data;fetched=s.checked;source=data==null?"":data.optString("source",prefs.getString("source_"+id,""));}
  private void storeCache(String id,JSONObject j,String origin,long at){prefs.edit().putString("data_"+id,j.toString()).putString("source_"+id,origin).putLong("fetched_"+id,at).apply();if(region.equals(id)){data=j;source=origin;fetched=at;}}
  private boolean snowEnabled(){return prefs.getBoolean("snow",true)&&LocalDate.now(Schedule.ZONE).getMonthValue()==12;}
