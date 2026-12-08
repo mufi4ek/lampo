@@ -36,8 +36,16 @@ final class Alerts {
  }
  static Set<String> regions(Context c){Set<String> out=new LinkedHashSet<>();JSONArray saved=places(c);if(!Reliability.saver(c))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}for(JSONObject p:active(c))out.add(p.optString("region"));JSONObject selected=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));if(settings(c).getBoolean("ongoing",false)&&selected!=null)out.add(selected.optString("region"));out.addAll(ScheduleWidget.regions(c));out.remove("");return out;}
  static boolean quiet(JSONObject p){if(!p.optBoolean("quiet",false))return false;int start=p.optInt("quietStart",22),end=p.optInt("quietEnd",7),hour=ZonedDateTime.now(Schedule.ZONE).getHour();return start==end|| (start<end?hour>=start&&hour<end:hour>=start||hour<end);}
- static String channel(String id){return CHANNEL+(id.endsWith("emergency")?"_emergency":id.endsWith("change")?"_change":id.endsWith("restore")?"_restore":"_before");}
- static void channels(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;String[] ids={"_before","_restore","_change","_emergency"};String[] names={"До вимкнення","До увімкнення","Зміни графіка","Аварійні відключення"};for(int i=0;i<ids.length;i++)n.createNotificationChannel(new NotificationChannel(CHANNEL+ids[i],names[i],NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel(CHANNEL+"_status","Поточний статус",NotificationManager.IMPORTANCE_LOW));}
+ static String channel(String id){String k=id.substring(id.lastIndexOf("|")+1);for(String kind:new String[]{"emergency","cancel","tomorrow","charge","test","restore","change"})if(k.endsWith(kind))return CHANNEL+"_"+kind;return CHANNEL+"_before";}
+ static int[] leads(JSONObject p,boolean restore){String key=restore?"restoreLeads":"notifyLeads";int fallback=ReminderRules.clamp(p.optInt(restore?"restoreMinutes":"notifyMinutes",15),15);ArrayList<Integer> values=new ArrayList<>();JSONArray a=p.optJSONArray(key);if(a!=null)for(int i=0;i<Math.min(a.length(),30);i++)values.add(a.optInt(i,0));return ReminderRules.normalize(values,fallback);}
+ static JSONArray jsonLeads(int[] values){JSONArray a=new JSONArray();for(int v:values)a.put(v);return a;}
+ static boolean channelAllowed(Context c,String id){if(!allowed(c))return false;channels(c);NotificationManager n=c.getSystemService(NotificationManager.class);NotificationChannel ch=n.getNotificationChannel(channel(id));return ch!=null&&ch.getImportance()!=NotificationManager.IMPORTANCE_NONE;}
+ static boolean sendOnce(Context c,String id,String event,String title,String body){if(!channelAllowed(c,id))return false;if(!once(c,event))return false;post(c,id,title,body);return true;}
+ static String eventKey(String id,String kind,long at,int lead){return id+"|"+kind+"|"+at+"|"+lead;}
+ static boolean legacySent(Context c,String id,String kind,long at,int lead){return (lead==15||lead==30)&&cache(c).contains("sent_"+id+"|"+kind+"|"+at);}
+ static void reminder(Context c,JSONObject p,String kind,long at,int lead){String id=key(p);if(legacySent(c,id,kind,at,lead))return;long remaining=at-System.currentTimeMillis();if(remaining<=0)return;String title=kind.equals("restore")?"Скоро увімкнення світла":kind.equals("charge")?"Час зарядити пристрої":"Скоро відключення світла";String body=label(p)+" · "+(kind.equals("charge")?"За графіком можливе тривале відключення о ":"За графіком — о ")+Instant.ofEpochMilli(at).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))+" · "+ScheduleWindow.duration(remaining);sendOnce(c,id+"|"+kind,eventKey(id,kind,at,lead),title,body);}
+
+ static void channels(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;String[] ids={"_before","_restore","_change","_emergency","_cancel","_tomorrow","_charge","_test"};String[] names={"До вимкнення","До увімкнення","Зміни графіка","Аварійні відключення","Скасування відключень","Графік на завтра","Заряджання пристроїв","Тест сповіщень"};for(int i=0;i<ids.length;i++)n.createNotificationChannel(new NotificationChannel(CHANNEL+ids[i],names[i],NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel(CHANNEL+"_status","Поточний статус",NotificationManager.IMPORTANCE_LOW));}
  static final int STATUS_ID=4199;
  static long status(Context c){
   NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return Long.MAX_VALUE;
@@ -93,11 +101,10 @@ final class Alerts {
   return false;
  }
  static void post(Context c,String id,String title,String body){
-  if(!allowed(c))return;NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null||!n.areNotificationsEnabled())return;
-  channels(c);
+  if(!channelAllowed(c,id))return;NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;
   PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification note=new Notification.Builder(c,channel(id)).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
-  n.notify(id,id.hashCode(),note);
+  n.notify(id,id.hashCode(),note);NotificationLog.add(c,channel(id).substring(CHANNEL.length()+1),title,body);
  }
  static synchronized boolean once(Context c,String event){SharedPreferences p=cache(c);String k="sent_"+event;if(!allowed(c)||p.contains(k))return false;p.edit().putLong(k,System.currentTimeMillis()).apply();return true;}
  static void clean(Context c){SharedPreferences p=cache(c);SharedPreferences.Editor e=p.edit();long cutoff=System.currentTimeMillis()-4*24*60*MINUTE;for(Map.Entry<String,?> entry:p.getAll().entrySet())if(entry.getKey().startsWith("sent_")&&entry.getValue() instanceof Long&&(Long)entry.getValue()<cutoff)e.remove(entry.getKey());e.apply();}
@@ -114,30 +121,34 @@ final class Alerts {
   if("current".equals(Reliability.freshness(d,region,verified,System.currentTimeMillis())))HistoryStore.record(c,region,d);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
-   if(!Reliability.suspended(d)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group)&&once(c,id+"|change|"+publication(d)))post(c,id+"change","Графік змінився",label(place)+". Перевір оновлені години у Лампо.");
+   if(!Reliability.suspended(d)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group))sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+". Перевір оновлені години у ЛампоСвіт.");
+   if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&valid(old,region)&&!quiet(place)){
+    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);LocalDate tomorrow=now.toLocalDate().plusDays(1);
+    if(place.optBoolean("notifyTomorrow",true)&&!ReminderRules.published(slots(old,tomorrow,group))&&ReminderRules.published(slots(d,tomorrow,group)))sendOnce(c,id+"|tomorrow",id+"|tomorrow|"+tomorrow,"Графік на завтра опубліковано",label(place)+" · "+tomorrow.format(DateTimeFormatter.ofPattern("dd.MM")));
+    if(place.optBoolean("notifyCancel",true))for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано за графіком",label(place)+" · "+date.format(DateTimeFormatter.ofPattern("dd.MM"))+" "+Schedule.time(i)+"–"+Schedule.time(j));}i=j;}}
+   }
    String text=notice(d);
-   if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&emergency(text)&&once(c,id+"|emergency|"+noticeEvent(text)))post(c,id+"emergency","Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
+   if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&emergency(text))sendOnce(c,id+"|emergency",id+"|emergency|"+noticeEvent(text),"Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
   }
   scan(c);
  }
  static synchronized void scan(Context c){
-  long now=System.currentTimeMillis(),next=Long.MAX_VALUE;
+  long now=System.currentTimeMillis(),next=Long.MAX_VALUE;ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
   for(JSONObject p:active(c)){
-   if(quiet(p)||(!p.optBoolean("notifyBefore",true)&&!p.optBoolean("notifyRestore",false)))continue;
    String region=p.optString("region"),group=p.optString("group"),id=key(p);JSONObject d=read(c,region);
-   // Do not warn based on cache not verified within the last two hours.
    long checked=cache(c).getLong("checked_"+region,0);if(!"current".equals(Reliability.freshness(d,region,checked,now)))continue;
-   
-   ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
-   int last=Schedule.UNKNOWN;int[] yesterday=slots(d,time.toLocalDate().minusDays(1),group);last=yesterday[47];
-   for(int day=0;day<2;day++){
-    LocalDate date=time.toLocalDate().plusDays(day);int[] values=slots(d,date,group);
-    for(int i=0;i<48;i++){int state=values[i];String kind=Schedule.transition(last,state);last=state;if(kind.isEmpty())continue;boolean restore=kind.equals("restore");if(!p.optBoolean(restore?"notifyRestore":"notifyBefore",!restore))continue;int lead=p.optInt(restore?"restoreMinutes":"notifyMinutes",15)==30?30:15;
-     long outage=date.atStartOfDay(Schedule.ZONE).plusMinutes(i*30L).toInstant().toEpochMilli(),due=outage-lead*MINUTE;
-     if(outage<=now)continue;
-     String event=id+"|"+kind+"|"+outage;if(cache(c).contains("sent_"+event))continue;
-     if(due<=now){if(allowed(c)&&once(c,event)){long mins=Math.max(1,(outage-now+MINUTE-1)/MINUTE);post(c,id+kind,"За графіком світло "+(restore?"увімкнуть":"вимкнуть")+" приблизно через "+mins+" хв",label(p)+" · "+Schedule.time(i));}}
-     else next=Math.min(next,due);
+   int[] cells=new ScheduleWindow(slots(d,time.toLocalDate(),group),slots(d,time.toLocalDate().plusDays(1),group),time.getHour()*2+time.getMinute()/30).cells;
+   int last=slots(d,time.toLocalDate().minusDays(1),group)[47];
+   for(int i=0;i<96;i++){int state=cells[i];String kind=last==Schedule.ON&&state==Schedule.OFF?"before":last==Schedule.OFF&&state==Schedule.ON?"restore":"";last=state;if(kind.isEmpty())continue;
+    long at=ScheduleWindow.boundary(time.toLocalDate(),i).toInstant().toEpochMilli();if(at<=now)continue;
+    if(p.optBoolean(kind.equals("restore")?"notifyRestore":"notifyBefore",!kind.equals("restore"))){
+     int[] choices=leads(p,kind.equals("restore"));int due=ReminderRules.due(choices,at-now);
+     if(due>0&&!quiet(p))reminder(c,p,kind,at,due);
+     for(int lead:choices){long when=at-lead*MINUTE;if(when>now)next=Math.min(next,when);}
+    }
+    if(kind.equals("before")&&p.optBoolean("notifyCharge",false)&&ReminderRules.charge(cells,i,Math.max(30,Math.min(720,p.optInt("chargeDuration",180))))){
+     int lead=ReminderRules.clamp(p.optInt("chargeLead",60),60);long when=at-lead*MINUTE;
+     if(when<=now&&!quiet(p))reminder(c,p,"charge",at,lead);else if(when>now)next=Math.min(next,when);
     }
    }
   }
