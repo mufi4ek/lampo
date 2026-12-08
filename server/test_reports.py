@@ -33,6 +33,22 @@ class ReportsTests(unittest.TestCase):
         self.assertEqual(result["trust"],"high")
         self.assertEqual(result["myUpdated"],now)
         self.assertFalse(r.counts("other","GPV1",now)["enough"])
+    def test_trust_clock_and_epoch(self):
+        for token in ("a","b","c","d","e"):
+            self.r.record("region","GPV1",token*32,"on",1000,epoch="first")
+        result=self.r.counts("region","GPV1",1100,epoch="first",token="a"*32)
+        self.assertEqual(result["trust"],"high")
+        self.assertEqual(result["myUpdated"],1000)
+        self.assertEqual(self.r.counts("region","GPV1",1700,epoch="first")["trust"],"medium")
+        self.assertFalse(self.r.counts("region","GPV1",1701,epoch="second")["enough"])
+    def test_private_room_clear(self):
+        r=Reports(Path(self.tmp.name)/"room.sqlite",threshold=5)
+        for token in ("a","b","c","d","e"):
+            r.record("room","GPV1",token*32,"off",1000)
+        result=r.clear("room","GPV1","a"*32,1001)
+        self.assertFalse(result["enough"])
+        self.assertIsNone(result["off"])
+        self.assertEqual(result["myState"],"")
     def test_invalid(self):
         with self.assertRaises(ValueError):
             self.r.record("kyiv-region","GPV5.2","bad","on",100)

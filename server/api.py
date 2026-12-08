@@ -129,7 +129,7 @@ async def catalog(request):
     return reply({"regions":rows})
 
 async def health(request):
-    return reply({"ok":True,"service":"Lampo","cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.0.0","cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
@@ -236,7 +236,7 @@ def report_interval(data,group):
     state=cells[at]
     start=at
     while start>0 and cells[start-1]==state:start-=1
-    fresh=bool(data and not suspension(data) and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400)
+    fresh=bool(data and not suspension(data) and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400 and 0<=now.timestamp()-checked_at(data)<1800)
     return f"{day}:{start}:{state}",int(state) if fresh else 0
 
 async def community(request):
@@ -253,14 +253,15 @@ async def community(request):
                 groups.update(day)
         if group not in groups:
             raise ValueError()
-        # Limit both network identity and installation; counts are aggregate only.
-        if not request.app["limits"].allow(("report",request.get("client_ip","unknown"),token),12,60):
-            return reply({"error":"Too many requests"},429)
-        reports=request.app["reports"]
-        epoch,scheduled=report_interval(data,group)
+        # Bind limits to verified device identity when available, not a replaceable client token.
         identity=request.get("device_identity")
         if identity:
             token=hashlib.sha256(("reports:"+str(identity)).encode()).hexdigest()[:32]
+        limits=request.app["limits"]
+        if not limits.allow(("report",token),12,60):
+            return reply({"error":"Too many requests"},429)
+        reports=request.app["reports"]
+        epoch,scheduled=report_interval(data,group)
         if state in ("on","off","clear"):
             limits=request.app["limits"]
             if not limits.allow(("report-write",request.get("client_ip","unknown")),30,300) or not limits.allow(("report-install",token),8,300):

@@ -19,6 +19,7 @@ class Reports:
                 state TEXT NOT NULL, updated INTEGER NOT NULL,
                 PRIMARY KEY(region, subgroup, voter))""")
             db.execute("CREATE INDEX IF NOT EXISTS report_expiry ON reports(updated)")
+            db.execute("CREATE INDEX IF NOT EXISTS report_group_freshness ON reports(region,subgroup,updated)")
             if "epoch" not in {row[1] for row in db.execute("PRAGMA table_info(reports)")}:
                 db.execute("ALTER TABLE reports ADD COLUMN epoch TEXT NOT NULL DEFAULT ''")
 
@@ -43,7 +44,7 @@ class Reports:
                        ON CONFLICT(region,subgroup,voter) DO UPDATE SET
                        state=excluded.state, updated=excluded.updated, epoch=excluded.epoch""",
                        (region,group,voter,state,now,epoch))
-            return self._counts(db,region,group,voter)
+            return self._counts(db,region,group,voter,now=now)
 
     def clear(self, region, group, token, now=None, epoch=""):
         if not TOKEN.fullmatch(token) or not GROUP.fullmatch(group):
@@ -54,22 +55,23 @@ class Reports:
             self._clean(db, now)
             self._interval(db,region,group,epoch)
             db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND voter=?", (region,group,voter))
-            return self._counts(db,region,group,voter)
+            return self._counts(db,region,group,voter,now=now)
 
     def counts(self, region, group, now=None, epoch="", token=None):
         now = int(time.time() if now is None else now)
         with closing(sqlite3.connect(self.database)) as db, db:
             self._clean(db, now)
             self._interval(db,region,group,epoch)
-            return self._counts(db,region,group,hashlib.sha256(token.encode("ascii")).hexdigest() if isinstance(token,str) and TOKEN.fullmatch(token) else None)
+            return self._counts(db,region,group,hashlib.sha256(token.encode("ascii")).hexdigest() if isinstance(token,str) and TOKEN.fullmatch(token) else None,now=now)
 
-    def _counts(self,db,region,group,voter=None):
+    def _counts(self,db,region,group,voter=None,now=None):
+        now=int(time.time() if now is None else now)
         counts = dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? GROUP BY state",(region,group)))
         total = sum(counts.values())
         # Do not expose a single installation's state to other users.
         own=db.execute("SELECT state,updated FROM reports WHERE region=? AND subgroup=? AND voter=?",(region,group,voter)).fetchone() if voter else None
         agreement=max(counts.values(),default=0)/total if total else 0
-        fresh=dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? AND updated>? GROUP BY state",(region,group,int(time.time())-600)))
+        fresh=dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? AND updated>? GROUP BY state",(region,group,now-600)))
         majority=max(counts,key=counts.get) if counts else ""
         trust="high" if total>=5 and agreement>=0.8 and fresh.get(majority,0)>=5 else "medium" if total>=3 and agreement>=0.67 else "low"
         return {"myState":own[0] if own else "", "myUpdated":own[1] if own else None, "trust":trust if total>=self.threshold else "insufficient",

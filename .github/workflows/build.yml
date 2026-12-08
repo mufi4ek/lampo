@@ -34,6 +34,15 @@ jobs:
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py
           python3 -m unittest test_reports test_release075 test_normalize test_feeds test_reliability test_push085
+      - name: Package server source
+        run: |
+          mkdir -p /tmp/lampo-server
+          cp server/*.py server/requirements.txt server/DEPLOY.md /tmp/lampo-server/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampo-Server-1.0.0-101
+          path: /tmp/lampo-server/
+          if-no-files-found: error
       - name: Build permanently signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}

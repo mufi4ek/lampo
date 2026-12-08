@@ -1,0 +1,30 @@
+# ЛампоСвіт API 1.0.0 · build 101
+
+Пакет містить тільки вихідний код сервера, requirements.txt і тести. Не містить
+конфігурації VPS, токенів, ключів Firebase, SQLite чи кешу користувачів.
+
+## Оновлення існуючого сервера
+1. Знайдіть існуючий systemd unit і його WorkingDirectory / ExecStart
+   (`systemctl list-units --type=service | grep -Ei 'lampo|lampa'`, потім
+   `systemctl cat <service>`). Не замінюйте unit та EnvironmentFile.
+2. Розпакуйте архів в окремий каталог. У ньому виконайте наявним Python/venv:
+   `python -m py_compile api.py reports.py access.py push.py reliability.py`
+   і `python -m unittest test_reports test_release075 test_normalize test_feeds test_reliability test_push085`.
+   Якщо бракує залежностей, встановіть requirements.txt у наявний venv.
+3. Зупиніть лише знайдений сервіс. Зробіть резервну копію його поточного
+   коду і каталогу LAMPA_CACHE (типово /var/lib/lampa), включно з SQLite.
+4. Скопіюйте файли .py та requirements.txt у існуючу робочу директорію сервера,
+   зберігаючи власника/права; не видаляйте решту каталогу. Не копіюйте архів
+   поверх кешу або venv. Не змінюйте reverse proxy, ключі та порт.
+5. Запустіть той самий systemd unit. Перевірте `systemctl status <service>`,
+   `journalctl -u <service> -n 50 --no-pager` і
+   `curl -fsS https://api.lampo.pp.ua/health`. Очікується apiVersion 1.0.0.
+6. При помилці зупиніть сервіс і відновіть резервну копію коду, за необхідності
+   бази (лише після зупинки сервісу), запустіть попередню версію.
+
+Нові поля /reports: trust, myUpdated, discrepancy, epoch.
+POST /house: тільки приватний випадковий код; немає публічного каталогу будинків,
+точної адреси або списку учасників. Після запуску перевірте App Check, ліміти,
+FCM, повідомлення про розбіжність та видалення голосу. Схема reports.sqlite3
+сумісна з попередньою версією; houses.sqlite3 створюється автоматично.
+Без реальної перевірки VPS не вважайте серверний реліз прийнятим.
