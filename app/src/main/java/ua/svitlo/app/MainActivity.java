@@ -728,13 +728,13 @@ public class MainActivity extends Activity {
   else{Alerts.configure(this,true);Alerts.scan(this);}
  }
  private boolean handleWidget(Intent intent){
-  String action=intent==null?null:intent.getAction();if("ua.lampa.app.TILE_OPEN".equals(action)){setIntent(new Intent(this,MainActivity.class));int index=PowerTile.index(this);if(index>=0){tab=0;addressDetail=true;selectAddress(index);}return true;}if(!ScheduleWidget.OPEN.equals(action)&&!ScheduleWidget.BELL.equals(action))return false;
+  String action=intent==null?null:intent.getAction();if("ua.lampa.app.WIDGET_MULTI_OPEN".equals(action)){int id=intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,-1),position=intent.getIntExtra("position",-1);setIntent(new Intent(this,MainActivity.class));if(ScheduleWidget.multi(this,id)){List<Integer> rows=ScheduleWidget.multiIndices(this,id,addresses);if(position>=0&&position<rows.size()){tab=0;addressDetail=true;selectAddress(rows.get(position));}}return true;}if("ua.lampa.app.TILE_OPEN".equals(action)){setIntent(new Intent(this,MainActivity.class));int index=PowerTile.index(this);if(index>=0){tab=0;addressDetail=true;selectAddress(index);}return true;}if(!ScheduleWidget.OPEN.equals(action)&&!ScheduleWidget.BELL.equals(action))return false;
   int id=intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,-1);int index=ScheduleWidget.index(this,id,addresses);setIntent(new Intent(this,MainActivity.class));
   if(index<0){Toast.makeText(this,"Адреса віджета недоступна. Налаштуй віджет повторно.",Toast.LENGTH_LONG).show();return true;}
   tab=0;addressDetail=true;selectAddress(index);scroll.scrollTo(0,0);if(ScheduleWidget.BELL.equals(action))notificationSettings(index);return true;
  }
  private void widgetSettings(){
-  sheet("Віджети Android","Затисни вільне місце робочого столу → Віджети → ЛампоСвіт. Обери 1×1, 2×2, 3×2, 2×3 або 3×3. Розміри залежать від лаунчера.",l->{
+  sheet("Віджети Android","Затисни вільне місце робочого столу → Віджети → ЛампоСвіт. Обери 1×1, 2×2, 3×2, 2×3, 3×3 або «Кілька адрес». Розміри залежать від лаунчера.",l->{
    add(l,text("Кожен віджет має власну адресу. Натискання відкриває її графік. Якщо місця достатньо — показано оновлення, дзвіночок та налаштування.",14,DIM,false),10);
    for(int id:ScheduleWidget.ids(this)){int index=ScheduleWidget.index(this,id,addresses);JSONObject place=addresses.optJSONObject(index);add(l,sheetButton(place==null?"Обрати адресу віджета":placeName(place)+" · віджет "+id,false,()->startActivity(new Intent(this,WidgetConfig.class).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,id))),8);}
    add(l,text("Графік плановий, не фактичний стан. Android може відкладати фонові оновлення.",12,DIM,false),10);
