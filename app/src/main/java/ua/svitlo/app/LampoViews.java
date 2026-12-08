@@ -66,6 +66,7 @@ final class LampoViews {
     case "swap":path(c,6,16,39,16,31,8);path(c,39,32,6,32,14,40);break;
     case "chart":path(c,8,8,8,40,43,40);path(c,13,31,22,23,29,27,40,12);break;
     case "settings":{android.graphics.Path gear=new android.graphics.Path();for(int n=0;n<8;n++){double a=n*Math.PI/4;for(int j=0;j<4;j++){double q=a+(j-1.5)*Math.PI/19;float r=(j==1||j==2)?20:15;float x=24+(float)(r*Math.cos(q)),y=24+(float)(r*Math.sin(q));if(n==0&&j==0)gear.moveTo(x,y);else gear.lineTo(x,y);}}gear.close();c.drawPath(gear,p);c.drawCircle(24,24,7,p);break;}
+    case "calendar":c.drawRoundRect(5,9,43,43,5,5,p);line(c,5,19,43,19);line(c,15,4,15,14);line(c,33,4,33,14);line(c,14,28,18,28);line(c,27,28,31,28);line(c,14,35,18,35);line(c,27,35,31,35);break;
     case "clock":c.drawCircle(24,24,18,p);path(c,24,12,24,24,32,29);break;
     case "zap":case "zap-off":path(c,27,4,9,27,23,27,20,44,39,20,25,20,27,4);if(kind.equals("zap-off")){p.setStrokeWidth(3.6f);line(c,7,42,41,6);}break;
     case "telegram":path(c,4,19,43,5,35,42,23,30,16,37,14,25,4,19);path(c,14,25,36,12,23,30);break;
