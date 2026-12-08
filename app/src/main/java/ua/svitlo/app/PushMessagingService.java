@@ -7,15 +7,26 @@ public final class PushMessagingService extends FirebaseMessagingService {
  @Override public void onMessageReceived(RemoteMessage message){
   Map<String,String> m=message.getData();
   if("revision".equals(m.get("kind"))){if(!Reliability.saver(this)&&Alerts.regions(this).contains(m.get("region")))Reliability.syncSoon(this);return;}
-  if(!Alerts.allowed(this))return;String region=m.get("region"),group=m.get("group"),kind=m.get("kind"),event=m.get("event"),title=m.get("title"),body=m.get("body");
-  if(region==null||group==null||kind==null||event==null||title==null||body==null||event.length()>80||title.length()>160||body.length()>1800)return;
+  if(!Alerts.allowed(this))return;
+  String region=m.get("region"),group=m.get("group"),kind=m.get("kind"),event=m.get("event"),title=m.get("title"),body=m.get("body");
+  if(kind==null||event==null||title==null||body==null||event.length()>100||title.length()>160||body.length()>1800)return;
+  if("test".equals(kind)){android.content.SharedPreferences p=PushSync.prefs(this);if(event.equals(p.getString("testNonce",""))&&System.currentTimeMillis()-p.getLong("testAt",0)<120000){p.edit().putLong("testReceived",System.currentTimeMillis()).apply();Alerts.sendOnce(this,"diagnostic|test","test|"+event,"Тест Firebase отримано","Серверне сповіщення доставлено до застосунку.");}return;}
+  if(region==null||group==null)return;
   String setting;boolean defaultEnabled=true;
-  switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;default:return;}
+  switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;case "cancel":setting="notifyCancel";break;case "tomorrow":setting="notifyTomorrow";break;case "charge":setting="notifyCharge";defaultEnabled=false;break;default:return;}
   for(JSONObject p:Alerts.active(this)){
    if(Alerts.quiet(p)||!region.equals(p.optString("region"))||!group.equals(p.optString("group"))||!p.optBoolean(setting,defaultEnabled))continue;
-   if(kind.equals("before")||kind.equals("restore")){if(Reliability.suspended(Alerts.read(this,region)))continue;try{long remaining=Long.parseLong(event)-System.currentTimeMillis();int lead=p.optInt(kind.equals("restore")?"restoreMinutes":"notifyMinutes",15);if(remaining<=0||remaining>lead*60000L+5000)continue;}catch(NumberFormatException e){continue;}}
    String id=Alerts.key(p);
-   if(Alerts.once(this,id+"|"+kind+"|"+event))Alerts.post(this,id+kind,title,Alerts.label(p)+" · "+body);
+   if(kind.equals("before")||kind.equals("restore")||kind.equals("charge")){
+    if(Reliability.suspended(Alerts.read(this,region)))continue;
+    try{String[] pieces=event.split(":");long at=Long.parseLong(pieces[0]);long remaining=at-System.currentTimeMillis();
+     int[] leads=kind.equals("charge")?new int[]{ReminderRules.clamp(p.optInt("chargeLead",60),60)}:Alerts.leads(p,kind.equals("restore"));
+     int due=ReminderRules.due(leads,remaining);if(due<=0)continue;
+     if(pieces.length==2&&Integer.parseInt(pieces[1])!=due)continue;
+     Alerts.reminder(this,p,kind,at,due);
+    }catch(NumberFormatException ignored){}continue;
+   }
+   Alerts.sendOnce(this,id+"|"+kind,id+"|"+kind+"|"+event,title,Alerts.label(p)+" · "+body);
   }
  }
 }
