@@ -22,10 +22,11 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Run schedule and server tests
         run: |
-          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java
+          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleWindowTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ReminderRulesTest
+          java -ea -cp /tmp/lampo-tests ua.svitlo.app.RegionCatalogTest
           python3 -m pip install aiohttp
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py

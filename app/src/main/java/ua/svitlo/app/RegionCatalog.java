@@ -1,0 +1,26 @@
+package ua.svitlo.app;
+
+import java.util.Arrays;
+
+/** Operator identifiers and matching public mirror configuration. */
+final class RegionCatalog {
+ static final String MIRROR="https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/";
+ static final String[] REGION_IDS={"kyiv-region","kyiv","odesa","dnipro","cek","vinnytsia-oe","volyn-oe","zhytomyr-oe","zakarpattia-oe","zaporizhzhia-oe","prykarpattia-oe","kirovohrad-oe","lviv-oe","mykolaiv-oe","poltava-oe","rivne-oe","sumy-oe","ternopil-oe","kharkiv-oe","khmelnytskyi-oe","cherkasy-oe","chernivtsi-oe","chernihiv-oe","dtek-dem","luhansk-leo","kherson-oe","crimea","sevastopol"};
+ static final String[] REGION_NAMES={"Київська область","м. Київ","Одеська область","Дніпропетровська область (ДТЕК)","Дніпропетровська область (ЦЕК)","Вінницька область","Волинська область","Житомирська область","Закарпатська область","Запорізька область","Івано-Франківська область","Кіровоградська область","Львівська область","Миколаївська область","Полтавська область","Рівненська область","Сумська область","Тернопільська область","Харківська область","Хмельницька область","Черкаська область","Чернівецька область","Чернігівська область","Донецька область","Луганська область","Херсонська область","АР Крим","м. Севастополь"};
+ static final String[] REGION_HOSTS={"krem","kem","oem","dnem"};
+ static int regionIndex(String id){for(int i=0;i<REGION_IDS.length;i++)if(REGION_IDS[i].equals(id))return i;return 0;}
+ static String regionName(String id){return REGION_NAMES[regionIndex(id)];}
+ static String site(String id){int n=regionIndex(id);return n<4?"https://www.dtek-"+REGION_HOSTS[n]+".com.ua/ua/shutdowns":"https://github.com/fastiuk/ukraine-energy-monitor";}
+ static String ajax(String id){int n=regionIndex(id);if(n>=4)throw new IllegalArgumentException("No DTEK directory");return "https://www.dtek-"+REGION_HOSTS[n]+".com.ua/ua/ajax";}
+ static final String OE="https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/";
+ static final String[][] OE_REGIONS={{"cherkasy-oe","Cherkasyoblenergo","Cherkasy"},{"chernihiv-oe","Chernihivoblenergo","Chernihivoblenergo"},{"kharkiv-oe","Kharkivoblenerho","Kharkiv"},{"khmelnytskyi-oe","Khmelnytskoblenerho","Khmelnytskoblenerho"},{"lviv-oe","Lvivoblenerho","Lviv"},{"poltava-oe","Poltavaoblenergo","Poltava"},{"prykarpattia-oe","Prykarpattiaoblenerho","Ivano-Frankivsk"},{"rivne-oe","Rivneoblenergo","Rivne"},{"ternopil-oe","Ternopiloblenerho","Ternopil"},{"zakarpattia-oe","Zakarpattiaoblenerho","Uzhhorod"},{"zaporizhzhia-oe","Zaporizhzhiaoblenergo","Zaporizhzhia"},{"zhytomyr-oe","Zhytomyroblenergo","Zhytomyr"}};
+ static String[] mirrorInfo(String id){
+  if(Arrays.asList("kyiv-region","kyiv","odesa","dnipro").contains(id))return new String[]{MIRROR+id+".json",id,"ДТЕК · outage-data-ua"};
+  for(String[] row:OE_REGIONS)if(row[0].equals(id))return new String[]{OE+row[1]+".json",row[2],"Обленерго · OE_OUTAGE_DATA"};
+  if(id.equals("vinnytsia-oe"))return new String[]{"https://raw.githubusercontent.com/vn-progr/gpv-voe-vinnytsia/main/data/Vinnytsiaoblenerho.json","vinnytsia","Вінницяобленерго · gpv-voe-vinnytsia"};
+  if(id.equals("chernivtsi-oe"))return new String[]{"https://raw.githubusercontent.com/ABovsh/svitlyachok-data/main/data/chernivtsi.json","chernivtsi","Чернівціобленерго · svitlyachok-data"};
+  if(id.equals("cek"))return new String[]{"https://raw.githubusercontent.com/szheliab/DNIPRO_CEK_PARSER/main/out/cek.json","dnipro","ЦЕК · DNIPRO_CEK_PARSER"};
+  return null;
+ }
+ private RegionCatalog() {}
+}
