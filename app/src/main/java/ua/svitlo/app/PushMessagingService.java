@@ -6,7 +6,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
  @Override public void onNewToken(String token){PushSync.prefs(this).edit().remove("updated").apply();PushSync.schedule(this,true);}
  @Override public void onMessageReceived(RemoteMessage message){
   Map<String,String> m=message.getData();
-  if("revision".equals(m.get("kind"))){if(!Reliability.saver(this)&&Alerts.regions(this).contains(m.get("region")))Reliability.syncSoon(this);return;}
+  if("revision".equals(m.get("kind"))){if(!Reliability.saver(this)&&Alerts.settings(this).getBoolean("fastRevision",true)&&Alerts.regions(this).contains(m.get("region")))Reliability.syncSoon(this);return;}
   if(!Alerts.allowed(this))return;
   String region=m.get("region"),group=m.get("group"),kind=m.get("kind"),event=m.get("event"),title=m.get("title"),body=m.get("body");
   if(kind==null||event==null||title==null||body==null||event.length()>100||title.length()>160||body.length()>1800)return;
@@ -22,7 +22,8 @@ public final class PushMessagingService extends FirebaseMessagingService {
     try{String[] pieces=event.split(":");long at=Long.parseLong(pieces[0]);long remaining=at-System.currentTimeMillis();
      int[] leads=kind.equals("charge")?new int[]{ReminderRules.clamp(p.optInt("chargeLead",60),60)}:Alerts.leads(p,kind.equals("restore"));
      int due=ReminderRules.due(leads,remaining);if(due<=0)continue;
-     if(pieces.length==2&&Integer.parseInt(pieces[1])!=due)continue;
+     if(pieces.length>=2&&Integer.parseInt(pieces[1])!=due)continue;
+     if(kind.equals("charge")&&(pieces.length!=3||Integer.parseInt(pieces[2])<Math.max(30,Math.min(720,p.optInt("chargeDuration",180)))))continue;
      Alerts.reminder(this,p,kind,at,due);
     }catch(NumberFormatException ignored){}continue;
    }
