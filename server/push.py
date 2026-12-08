@@ -98,7 +98,7 @@ def events(data,old,p,now):
             while end<96 and all_slots[end]=="2":end+=1
             lead=p.get("chargeLead",60)
             if (end-i)*30>=p.get("chargeDuration",180) and seconds<=lead*60:
-                yield ("charge",value+":"+str(lead),"Час зарядити пристрої","За графіком тривале відключення о "+outage.strftime("%H:%M"),seconds)
+                yield ("charge",value+":"+str(lead)+":"+str((end-i)*30),"Час зарядити пристрої","За графіком тривале відключення о "+outage.strftime("%H:%M"),seconds)
 class Push:
     def __init__(self,path,read,regions):
         self.read=read;self.regions=set(regions);self.db=sqlite3.connect(path)
@@ -194,7 +194,8 @@ class Push:
                 if p.get("refresh") and data[r] and revision(data[r]):
                     signals.append(("revision",revision(data[r]),"","",900))
                 for kind,value,title,body,ttl in signals:
-                    event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{value}".encode()).hexdigest()
+                    event_value=":".join(value.split(":")[:2]) if kind=="charge" else value
+                    event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{event_value}".encode()).hexdigest()
                     if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
                     try:
                         ok=await self.send(session,token,{"region":r,"group":g,"kind":kind,"event":value,"title":title,"body":body},ttl)
