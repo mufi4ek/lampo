@@ -119,7 +119,7 @@ class Push:
             except Exception as exc:LOG.warning("FCM configuration unavailable (%s)",type(exc).__name__)
     async def register(self,request):
         try:
-            body=await request.json()
+            body=await request.clone(client_max_size=32768).json()
             device=body["device"];token=body["token"];prefs=body["subscriptions"];secret=body["secret"]
             if not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",secret):raise ValueError()
             if not isinstance(device,str) or not re.fullmatch(r"[a-f0-9-]{36}",device):raise ValueError()
