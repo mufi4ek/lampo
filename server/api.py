@@ -385,6 +385,7 @@ def create_app():
     app["app_check"]=AppCheck()
     app["push"]=Push(CACHE/"push.sqlite3",read,OPS)
     app.router.add_post("/push/register",app["push"].register)
+    app.router.add_post("/push/test",app["push"].test)
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get("/health",health)
     app.router.add_get("/catalog",catalog)
