@@ -3,6 +3,7 @@ import java.time.*;
 import java.util.*;
 public final class WidgetPlannerTest {
  public static void main(String[] args){
+  WidgetLayoutBudget tiny=new WidgetLayoutBudget(55,65,1,false);assert tiny.rows==0&&!tiny.actions;WidgetLayoutBudget wide=new WidgetLayoutBudget(230,130,1,true);assert wide.rows==3;WidgetLayoutBudget tall=new WidgetLayoutBudget(145,220,1,false);assert tall.header&&tall.rows>=2;WidgetLayoutBudget large=new WidgetLayoutBudget(240,250,1,false);assert large.rows>=3;assert new WidgetLayoutBudget(145,220,1.8f,false).rows<=tall.rows;
   int[] today=new int[48],tomorrow=new int[48];Arrays.fill(today,Schedule.ON);Arrays.fill(today,12,24,Schedule.OFF);
   List<WidgetIntervals.Row> rows=WidgetIntervals.rows(today,tomorrow,20,3,false);assert rows.size()==3;assert rows.get(1).active;assert rows.get(1).start==12&&rows.get(1).end==24;
   rows=WidgetIntervals.rows(today,tomorrow,47,2,false);assert rows.stream().anyMatch(r->r.active);assert rows.get(rows.size()-1).end==48;

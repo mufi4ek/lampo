@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Run schedule and server tests
         run: |
-          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java app/src/main/java/ua/svitlo/app/AddressPreview.java tests/AddressPreviewTest.java app/src/main/java/ua/svitlo/app/WidgetIntervals.java app/src/main/java/ua/svitlo/app/PowerPlanner.java tests/WidgetPlannerTest.java
+          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java app/src/main/java/ua/svitlo/app/AddressPreview.java tests/AddressPreviewTest.java app/src/main/java/ua/svitlo/app/WidgetIntervals.java app/src/main/java/ua/svitlo/app/PowerPlanner.java app/src/main/java/ua/svitlo/app/WidgetLayoutBudget.java tests/WidgetPlannerTest.java
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleWindowTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ReminderRulesTest
