@@ -55,7 +55,7 @@ final class Reliability {
   try{
    int status=h.getResponseCode();if(status!=200&&status!=304)throw new HttpError(status);
    JSONObject d=old;
-   if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>MAX)throw new IOException("Response too large");out.write(b,0,n);}d=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));}}
+   if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;long deadline=android.os.SystemClock.elapsedRealtime()+20000;while((n=in.read(b))!=-1){if(android.os.SystemClock.elapsedRealtime()>deadline)throw new SocketTimeoutException("Response deadline");if(out.size()+n>MAX)throw new IOException("Response too large");out.write(b,0,n);}d=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));}}
    if(!region.equals(d.optString("regionId"))||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
    if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
    long checked=0;String raw=h.getHeaderField("X-Lampo-Checked-At");
