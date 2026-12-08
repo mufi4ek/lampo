@@ -37,7 +37,7 @@ final class Alerts {
  static Set<String> regions(Context c){Set<String> out=new LinkedHashSet<>();JSONArray saved=places(c);if(!Reliability.saver(c))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}for(JSONObject p:active(c))out.add(p.optString("region"));JSONObject selected=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));if(settings(c).getBoolean("ongoing",false)&&selected!=null)out.add(selected.optString("region"));out.addAll(ScheduleWidget.regions(c));out.remove("");return out;}
  static boolean quiet(JSONObject p){if(!p.optBoolean("quiet",false))return false;int start=p.optInt("quietStart",22),end=p.optInt("quietEnd",7),hour=ZonedDateTime.now(Schedule.ZONE).getHour();return start==end|| (start<end?hour>=start&&hour<end:hour>=start||hour<end);}
  static String channel(String id){String k=id.substring(id.lastIndexOf("|")+1);for(String kind:new String[]{"emergency","cancel","tomorrow","charge","test","restore","change"})if(k.endsWith(kind))return CHANNEL+"_"+kind;return CHANNEL+"_before";}
- static int[] leads(JSONObject p,boolean restore){String key=restore?"restoreLeads":"notifyLeads";int fallback=ReminderRules.clamp(p.optInt(restore?"restoreMinutes":"notifyMinutes",15),15);ArrayList<Integer> values=new ArrayList<>();JSONArray a=p.optJSONArray(key);if(a!=null)for(int i=0;i<Math.min(a.length(),30);i++)values.add(a.optInt(i,0));return ReminderRules.normalize(values,fallback);}
+ static int[] leads(JSONObject p,boolean restore){String key=restore?"restoreLeads":"notifyLeads";int fallback=ReminderRules.clamp(p.optInt(restore?"restoreMinutes":"notifyMinutes",restore?15:30),restore?15:30);ArrayList<Integer> values=new ArrayList<>();JSONArray a=p.optJSONArray(key);if(a!=null)for(int i=0;i<Math.min(a.length(),30);i++)values.add(a.optInt(i,0));return ReminderRules.normalize(values,fallback);}
  static JSONArray jsonLeads(int[] values){JSONArray a=new JSONArray();for(int v:values)a.put(v);return a;}
  static boolean channelAllowed(Context c,String id){if(!allowed(c))return false;channels(c);NotificationManager n=c.getSystemService(NotificationManager.class);NotificationChannel ch=n.getNotificationChannel(channel(id));return ch!=null&&ch.getImportance()!=NotificationManager.IMPORTANCE_NONE;}
  static boolean sendOnce(Context c,String id,String event,String title,String body){if(!channelAllowed(c,id))return false;if(!once(c,event))return false;post(c,id,title,body);return true;}
@@ -78,7 +78,7 @@ final class Alerts {
  }
  static PendingIntent alarmIntent(Context c){return PendingIntent.getBroadcast(c,ALARM,new Intent(c,AlertReceiver.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
  static void cancelAlarm(Context c){AlarmManager a=c.getSystemService(AlarmManager.class);if(a!=null)a.cancel(alarmIntent(c));}
- static void nextAlarm(Context c,long when){AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)return;a.cancel(alarmIntent(c));if(when!=Long.MAX_VALUE)a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(System.currentTimeMillis()+1000,when),alarmIntent(c));}
+ static void nextAlarm(Context c,long when){AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)return;a.cancel(alarmIntent(c));if(when!=Long.MAX_VALUE){long at=Math.max(System.currentTimeMillis()+1000,when);try{if(Build.VERSION.SDK_INT>=31&&a.canScheduleExactAlarms())a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,alarmIntent(c));else a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,alarmIntent(c));}catch(SecurityException denied){a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,alarmIntent(c));}}}
  static JSONObject read(Context c,String region){try{return new JSONObject(cache(c).getString("data_"+region,"{}"));}catch(Exception e){return new JSONObject();}}
  static String notice(JSONObject data){JSONObject a=data.optJSONObject("attention");return a==null?"":a.optString("text","").trim();}
  static String noticeEvent(String text){return hash(text);}
@@ -152,7 +152,7 @@ final class Alerts {
     }
    }
   }
-  clean(c);long statusNext=status(c);nextAlarm(c,Math.min(next,statusNext));ScheduleWidget.refresh(c);
+  clean(c);long statusNext=status(c);nextAlarm(c,Math.min(Math.min(next,statusNext),ScheduleWidget.nextUpdate(c)));ScheduleWidget.refresh(c);
  }
  static JSONObject fetch(Context c,String region)throws Exception{
   if(!region.matches("[a-z0-9-]{1,40}"))throw new IOException("Invalid region");
