@@ -36,6 +36,7 @@ final class LampoViews {
  }
 
  static final class Glyph extends View{
+  void interactive(){setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);}
   private final LampoTheme theme;
   final String kind;int ink;final android.graphics.Paint p=new android.graphics.Paint(3);
   Glyph(Context context,LampoTheme theme,String kind,int ink){super(context);this.theme=theme;this.kind=kind;this.ink=ink;setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
@@ -64,12 +65,15 @@ final class LampoViews {
     case "pushpin":{c.save();c.rotate(40,24,24);path(c,15,5,33,5,33,9,29,12,29,24,35,29,35,32,13,32,13,29,19,24,19,12,15,9,15,5);line(c,24,32,24,45);c.restore();break;}
     case "swap":path(c,6,16,39,16,31,8);path(c,39,32,6,32,14,40);break;
     case "chart":path(c,8,8,8,40,43,40);path(c,13,31,22,23,29,27,40,12);break;
-    case "settings":c.drawCircle(24,24,14,p);c.drawCircle(24,24,5,p);for(int n=0;n<8;n++){double a=n*Math.PI/4;line(c,(float)(24+14*Math.cos(a)),(float)(24+14*Math.sin(a)),(float)(24+19*Math.cos(a)),(float)(24+19*Math.sin(a)));}break;
+    case "settings":{android.graphics.Path gear=new android.graphics.Path();for(int n=0;n<8;n++){double a=n*Math.PI/4;for(int j=0;j<4;j++){double q=a+(j-1.5)*Math.PI/19;float r=(j==1||j==2)?20:15;float x=24+(float)(r*Math.cos(q)),y=24+(float)(r*Math.sin(q));if(n==0&&j==0)gear.moveTo(x,y);else gear.lineTo(x,y);}}gear.close();c.drawPath(gear,p);c.drawCircle(24,24,7,p);break;}
     case "clock":c.drawCircle(24,24,18,p);path(c,24,12,24,24,32,29);break;
-    case "zap":path(c,27,4,9,27,23,27,20,44,39,20,25,20,27,4);break;
+    case "zap":case "zap-off":path(c,27,4,9,27,23,27,20,44,39,20,25,20,27,4);if(kind.equals("zap-off")){p.setStrokeWidth(3.6f);line(c,7,42,41,6);}break;
+    case "telegram":path(c,4,19,43,5,35,42,23,30,16,37,14,25,4,19);path(c,14,25,36,12,23,30);break;
+    case "globe":c.drawCircle(24,24,19,p);c.drawOval(15,5,33,43,p);line(c,5,24,43,24);line(c,9,14,39,14);line(c,9,34,39,34);break;
+    case "layers":path(c,5,17,24,6,43,17,24,28,5,17);path(c,5,25,24,36,43,25);path(c,5,33,24,44,43,33);break;
     case "phone":c.drawRoundRect(13,4,35,44,4,4,p);line(c,20,10,28,10);line(c,22,38,26,38);break;
     case "cloud":{android.graphics.Path q=new android.graphics.Path();q.moveTo(11,35);q.cubicTo(0,35,2,20,12,19);q.cubicTo(12,5,31,3,36,17);q.cubicTo(51,17,49,35,37,35);q.close();c.drawPath(q,p);path(c,16,25,22,31,32,21);break;}
-    case "plus":line(c,24,9,24,39);line(c,9,24,39,24);break;
+    case "plus":p.setStrokeWidth(3.3f);line(c,24,12,24,36);line(c,12,24,36,24);break;
     case "refresh":c.drawArc(8,8,40,40,35,300,false,p);path(c,40,9,40,23,27,23);break;
     case "dot":p.setStyle(android.graphics.Paint.Style.FILL);c.drawCircle(24,24,9,p);break;
    }c.restore();
@@ -82,7 +86,7 @@ final class LampoViews {
   private float checkedFraction;private android.animation.ValueAnimator toggleMotion;private final android.animation.ArgbEvaluator toggleColors=new android.animation.ArgbEvaluator();
   Toggle(Context context,LampoTheme theme,String label,boolean value){super(context);this.theme=theme;setButtonDrawable((android.graphics.drawable.Drawable)null);setBackground(theme.shape(PANEL,14));setText(label);setTextColor(theme.fg(TEXT));setTextSize(theme.simpleHome()?16:14);setPadding(theme.dp(14),theme.dp(8),theme.dp(76),theme.dp(8));setMinHeight(theme.dp(56));setGravity(Gravity.CENTER_VERTICAL|Gravity.START);setClickable(true);setFocusable(true);setChecked(value);}
   @Override public CharSequence getAccessibilityClassName(){return "android.widget.Switch";}
-  @Override public void setChecked(boolean checked){boolean changed=checked!=isChecked();super.setChecked(checked);if(android.os.Build.VERSION.SDK_INT>=30)setStateDescription(checked?"Увімкнено":"Вимкнено");if(toggleMotion!=null)toggleMotion.cancel();float target=checked?1f:0f;if(changed&&isAttachedToWindow()&&Motion.enabled(getContext())){toggleMotion=android.animation.ValueAnimator.ofFloat(checkedFraction,target);toggleMotion.setDuration(210);toggleMotion.setInterpolator(new android.view.animation.DecelerateInterpolator());toggleMotion.addUpdateListener(a->{checkedFraction=(Float)a.getAnimatedValue();invalidate();});toggleMotion.start();}else {checkedFraction=target;invalidate();}}
+  @Override public void setChecked(boolean checked){boolean changed=checked!=isChecked();super.setChecked(checked);if(android.os.Build.VERSION.SDK_INT>=30)setStateDescription(checked?"Увімкнено":"Вимкнено");if(toggleMotion!=null)toggleMotion.cancel();float target=checked?1f:0f;if(changed&&isAttachedToWindow()&&Motion.enabled(getContext())){toggleMotion=android.animation.ValueAnimator.ofFloat(checkedFraction,target);toggleMotion.setDuration(240);toggleMotion.setInterpolator(new android.view.animation.DecelerateInterpolator());toggleMotion.addUpdateListener(a->{checkedFraction=(Float)a.getAnimatedValue();invalidate();});toggleMotion.start();}else {checkedFraction=target;invalidate();}}
   @Override protected void onDetachedFromWindow(){if(toggleMotion!=null)toggleMotion.cancel();checkedFraction=isChecked()?1:0;super.onDetachedFromWindow();}
   @Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float right=getWidth()-theme.dp(12),left=right-theme.dp(52),top=(getHeight()-theme.dp(30))/2f,r=theme.dp(15);int off=theme.light()?0xffc6c7cc:0xff55565b;paint.setStyle(android.graphics.Paint.Style.FILL);paint.setColor((Integer)toggleColors.evaluate(checkedFraction,off,theme.accent()==AMBER?0xffff9c25:theme.accent()));paint.setAlpha(isEnabled()?255:110);c.drawRoundRect(left,top,right,top+theme.dp(30),r,r,paint);if(checkedFraction<1f){paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(theme.dp(1.5f));paint.setColor(0xff98999e);paint.setAlpha((int)(255*(1-checkedFraction)));c.drawRoundRect(left,top,right,top+theme.dp(30),r,r,paint);}paint.setStyle(android.graphics.Paint.Style.FILL);float x=left+theme.dp(15)+theme.dp(22)*checkedFraction;paint.setColor((Integer)toggleColors.evaluate(checkedFraction,0xffa6a7ac,0xffffffff));paint.setAlpha(isEnabled()?255:130);c.drawCircle(x,top+r,theme.dp(11.5f),paint);}
  }
