@@ -44,7 +44,7 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.5.1-109
+          name: Lampo-Server-1.5.1-110
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Build permanently signed APK

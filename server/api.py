@@ -12,7 +12,7 @@ from pathlib import Path
 from aiohttp import web
 from ua_outages import OPERATORS, AddressSource, Fetcher, now_kyiv
 from ua_outages.http import new_session, CachingFetcher, ResponseCache, Throttle
-from normalize import normalize, has_today, should_replace, timestamp
+from normalize import normalize, has_today, should_replace, timestamp, observation_stamp
 from feeds import FEEDS, DTEK, fetch_mirror
 from push import Push
 from access import Devices, Limits, AppCheck
@@ -64,21 +64,21 @@ async def refresh(session,region,op):
         except Exception as exc:
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # DTEK and CEK: keep their explicit operator feeds; never substitute YASNO.
-    if region not in DTEK and region != "cek" and not any(has_today(d,now) and timestamp(d)>0 and timestamp(d)<=now.timestamp()+300 and should_replace(previous,d,now) for d in candidates):
+    if region not in DTEK and region != "cek" and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not any(has_today(d,now) and timestamp(d)>0 and -300<=now.timestamp()-timestamp(d)<86400 and should_replace(previous,d,now) for d in candidates)):
         for src in op.sources:
             if isinstance(src,AddressSource):
                 continue
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
-                data=normalize(region,result,op.name+" · "+src.name,now)
-                if has_today(data,now) and timestamp(data) and timestamp(data)<=now.timestamp()+300 and should_replace(previous,data,now):
+                data=observation_stamp(normalize(region,result,op.name+" · "+src.name,now),previous,now)
+                if has_today(data,now) and timestamp(data) and -300<=now.timestamp()-timestamp(data)<86400 and should_replace(previous,data,now):
                     data["sourceKind"]="operator"
                     candidates.append(data)
                     break
             except Exception as exc:
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     for data in sorted(candidates,key=timestamp,reverse=True):
-        if has_today(data,now) and timestamp(data)>0 and timestamp(data)<=now.timestamp()+300 and should_replace(previous,data,now):
+        if has_today(data,now) and timestamp(data)>0 and -300<=now.timestamp()-timestamp(data)<86400 and should_replace(previous,data,now):
             data["checkedAt"]=int(now.timestamp())
             data["scheduleSuspended"]=suspension(data)
             data["revision"]=revision(data)
