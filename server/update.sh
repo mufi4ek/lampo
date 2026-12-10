@@ -56,7 +56,7 @@ curl -fsSL --retry 3 --max-time 180 "$BASE/UA.zip" -o "$TMP/UA.zip"
 curl -fsSL --retry 3 --max-time 90 "$BASE/admin1CodesASCII.txt" -o "$TMP/admin.txt"
 curl -fsSL --retry 3 --max-time 180 "$BASE/alternatenames/UA.zip" -o "$TMP/alternates.zip"
 "$PY" "$SRC/settlements108.py" "$TMP/UA.zip" "$TMP/admin.txt" "$TMP/settlements.sqlite3" --alternates "$TMP/alternates.zip"
-"$PY" -c 'from settlements108 import Settlements; import sys; c=Settlements(sys.argv[1]); print(c.coverage()); assert c.resolve("Обухів","Київська область") is not None' "$TMP/settlements.sqlite3"
+"$PY" -c 'from settlements108 import Settlements; import sys; c=Settlements(sys.argv[1]); print(c.coverage()); assert c.coverage()["ukrainian"]>=1000' "$TMP/settlements.sqlite3"
 mkdir "$BACKUP/code"
 for f in "$SRC"/*.py "$SRC/requirements.txt" "$SRC/DEPLOY.md" "$SRC/update.sh"; do
  [[ -f "$f" ]] || continue

@@ -21,6 +21,7 @@ from usage import Usage
 from shares import Shares
 from weather150 import Weather
 from settlements108 import Settlements
+from address115 import resolve_exact
 from reliability import suspension, revision, checked_at, source_matrix
 import time
 
@@ -197,6 +198,25 @@ async def address(request):
     except Exception as exc:
         LOG.info("Address source %s unavailable (%s)",op.id,type(exc).__name__)
         return reply({"error":"Довідник оператора тимчасово недоступний."})
+
+async def address_resolve(request):
+    try:
+        body=await request.json()
+        if not isinstance(body,dict):raise ValueError()
+        region=body.get("region","");op=OPS.get(region)
+        values=[body.get(k,"") for k in ("city","street","house","district")]
+        if any(not isinstance(v,str) or len(v)>200 for v in values) or any(not v.strip() for v in values[:3]):raise ValueError()
+    except (ValueError,TypeError):return reply({"error":"Некоректна адреса"},400)
+    if not op or not op.lookup:return reply({"error":"Довідник оператора недоступний"})
+    lookup=op.lookup
+    http=CachingFetcher(request.app["session"],lookup.hosts,cache=request.app["address_cache"],throttle=request.app["throttles"][op.id],max_bytes=lookup.max_bytes)
+    try:
+        async with request.app["address_gate"]:
+            result=await asyncio.wait_for(resolve_exact(lookup,http,*[v.strip() for v in values]),25)
+        return reply(result)
+    except Exception as exc:
+        LOG.info("Address resolve %s unavailable (%s)",op.id,type(exc).__name__)
+        return reply({"error":"Довідник оператора тимчасово недоступний"})
 
 def valid_group(region,group):
     if region not in OPS:return False
@@ -425,7 +445,7 @@ async def access_control(request,handler):
         return deny(429,"Too many requests")
     if request.path.startswith("/weather/") and not limits.allow(("weather",identity),12,60):
         return deny(429,"Too many weather requests")
-    if request.path=="/address" and not limits.allow(("address",identity),12,60):
+    if request.path in ("/address","/address/resolve") and not limits.allow(("address",identity),12,60):
         return deny(429,"Too many address requests")
     if request.path=="/push/register" and not limits.allow(("push",identity),10,60):
         return deny(429,"Too many registrations")
@@ -465,6 +485,7 @@ def create_app():
     app.router.add_get("/weather/resolve",app["weather150"].resolve)
     app.router.add_get("/weather/{city:[a-z-]+|gn-[0-9]+}",app["weather150"].get)
     app.router.add_get("/address",address)
+    app.router.add_post("/address/resolve",address_resolve)
     app.router.add_get("/{region:[a-z0-9-]+}.json",schedule)
     return app
 

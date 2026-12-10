@@ -101,27 +101,20 @@ public class MainActivity extends Activity {
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
   });
  }
- private void resolveEnteredAddress(String id,String city,String street,String house){
-  lookupRegion=id;String base=LAMPO_API;
-  if(base.isEmpty()){addressFallback(id,city,street,house,"Автоматичний довідник цього оператора наразі недоступний.");return;}
-  Dialog progress=sheet("Пошук підчерги",city+", "+street+", "+house,l->{ProgressBar p=new ProgressBar(this);centerAdd(l,p,38,38,16);});
-  addressExecutor.execute(()->{List<String> found=new ArrayList<>();JSONArray path=new JSONArray();boolean complete=false;try{
-   for(int step=0;step<7;step++){
-    String url=base+"/address?region="+id+"&path="+encodeSafe(path.toString());JSONObject meta=new JSONObject(download(url,256*1024));
-    if(meta.has("error"))throw new IOException("Directory unavailable");
-    if(meta.has("groups")){for(String g:arrayStrings(meta.optJSONArray("groups"))){String value=g.startsWith("GPV")?g:"GPV"+g;if(value.matches("GPV[0-9]+(?:\\.[0-9]+)?")&&!found.contains(value))found.add(value);}complete=true;break;}
-    String prompt=meta.optString("prompt").toLowerCase(Locale.ROOT),query="";
-    if(meta.optBoolean("house")||prompt.contains("будин"))query=house;
-    else if(prompt.contains("вулиц"))query=street;
-    else if(prompt.contains("населен")||prompt.contains("місто")||prompt.contains("село"))query=city;
-    else throw new IOException("Operator requires explicit district selection");
-    JSONObject res=new JSONObject(download(url+"&q="+encodeSafe(query),256*1024));JSONArray options=res.optJSONArray("options");if(options==null)throw new IOException("Unexpected directory");String match=null;
-    for(int i=0;i<options.length();i++){JSONObject o=options.optJSONObject(i);if(o==null)continue;String label=o.optString("label").trim();boolean exact=meta.optBoolean("house")||query.equals(house)?label.equalsIgnoreCase(query):AddressSearch.normalize(label).equals(AddressSearch.normalize(query));if(exact){if(match!=null&&!match.equals(o.optString("id")))throw new IOException("Ambiguous address");match=o.optString("id");}}
-    if(match==null||match.isEmpty())throw new IOException("No exact match");path.put(match);
+ private void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
+ private void resolveEnteredAddress117(String id,String city,String street,String house,String district){
+  lookupRegion=id;pendingLookupPath=null;
+  loadAddress("Пошук підчерги",()->new JSONObject(HttpTransport.resolveAddress(this,new JSONObject().put("region",id).put("city",city).put("street",street).put("house",house).put("district",district).toString())),res->{
+   if(res.has("error")){addressFallback(id,city,street,house,res.optString("error"));return;}
+   JSONArray districts=res.optJSONArray("districts");if(districts!=null){LinkedHashMap<String,String> choices=new LinkedHashMap<>();for(int i=0;i<districts.length();i++){JSONObject item=districts.optJSONObject(i);if(item!=null)choices.put(item.optString("label")+" · "+(i+1),item.optString("id"));}
+    if(choices.isEmpty()){addressFallback(id,city,street,house,"Дільниці недоступні");return;}
+    pick(res.optString("prompt","Обери дільницю"),regionName(id),new ArrayList<>(choices.keySet()),true,label->resolveEnteredAddress117(id,city,street,house,choices.get(label)));return;
    }
-  }catch(Exception ignored){}
-  final JSONArray confirmed=complete?path:null;runOnUiThread(()->{if(isDestroyed()||!progress.isShowing())return;progress.dismiss();lookupRegion=id;if(confirmed==null||found.isEmpty()){addressFallback(id,city,street,house,"Довідник не підтвердив підчергу цієї адреси. Можна обрати потрібну дільницю в довіднику оператора.");return;}String label=city+", "+street+", "+house;pendingLookupPath=confirmed;if(found.size()==1)confirmLocation(label,found.get(0),city,street,house,null);else pick("Обери свою підчергу",label,found,false,g->confirmLocation(label,g,city,street,house,null));});
-  });
+   List<String> found=new ArrayList<>();for(String raw:arrayStrings(res.optJSONArray("groups"))){String value=raw.startsWith("GPV")?raw:"GPV"+raw;if(value.matches("GPV[0-9]+(?:\\.[0-9]+)?")&&!found.contains(value))found.add(value);}
+   if(found.isEmpty()||res.optJSONArray("path")==null){addressFallback(id,city,street,house,"Підчергу не підтверджено");return;}
+   lookupRegion=id;pendingLookupPath=res.optJSONArray("path");String label=city+", "+street+", "+house;
+   if(found.size()==1)confirmLocation(label,found.get(0),city,street,house,null);else pick("Обери свою підчергу",label,found,false,x->confirmLocation(label,x,city,street,house,null));
+  },()->resolveEnteredAddress117(id,city,street,house,district));
  }
 
  private void addressFallback(String id,String city,String street,String house,String detail){
