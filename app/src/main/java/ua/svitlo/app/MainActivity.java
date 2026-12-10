@@ -498,7 +498,7 @@ public class MainActivity extends Activity {
  private void updateLive(){if(root==null||tab!=0)return;if(overview()){if(!visualKey().equals(lastVisualKey))render();return;}if(group.isEmpty())return;if(!visualKey().equals(lastVisualKey)){render();return;}ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;
   if(liveIntervalClock!=null){String value="Зараз · "+now.format(DateTimeFormatter.ofPattern("HH:mm"));if(!value.contentEquals(liveIntervalClock.getText()))liveIntervalClock.setText(value);}
   if(liveCountdown!=null){ScheduleWindow w=new ScheduleWindow(slots(now.toLocalDate()),slots(now.toLocalDate().plusDays(1)),at);long target=w.target(now);if(target>0){String value=(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-System.currentTimeMillis());if(!value.contentEquals(liveCountdown.getText()))liveCountdown.setText(value);}}
-  updateMetadata();if(!reportCardKey.isEmpty()&&visibleBlock("community")&&!simpleHome()){updateReportCard(reportCardKey);loadReports(region,group,"read",false);}
+  updatePlanning125();updateMetadata();if(!reportCardKey.isEmpty()&&visibleBlock("community")&&!simpleHome()){updateReportCard(reportCardKey);loadReports(region,group,"read",false);}
  }
  private void refreshHome(){if(tab!=0)return;if(root==null||!visualKey().equals(lastVisualKey))render();else updateLive();}
  private void createShell(){
@@ -519,7 +519,7 @@ public class MainActivity extends Activity {
  private void finishRender(int old,boolean animated){final LinearLayout current=root;final ScrollView sc=scroll;Motion.wire(current);updateMetadata();current.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){android.view.ViewTreeObserver observer=current.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(this);if(root==current&&scroll==sc){sc.scrollTo(0,old);if(animated)Motion.enter(current,dp(5));}return true;}});}
  private void render(){
   if(prefs==null||isFinishing())return;boolean newShell=pageFrame==null;boolean tabChanged=renderedTab!=tab;boolean addressChanged=renderedAddress!=selected&&tab==0;if(tabChanged&&renderedTab>=0&&scroll!=null)tabOffsets[renderedTab]=scroll.getScrollY();int old=scroll==null?0:tabChanged?tabOffsets[tab]:scroll.getScrollY();if(placesScroll!=null)placesOffset=placesScroll.getScrollX();placesScroll=null;
-  liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
+  liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
   if(newShell)createShell();applyGlassBackground();if(newShell||tabChanged||!navAppearance.equals(homeMode()+"|"+accent()))updateNav();renderedTab=tab;renderedAddress=selected;
   if(root!=null){android.transition.TransitionManager.endTransitions(root);root.animate().cancel();}scroll.removeAllViews();root=column();int side=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(720))/2);root.setPadding(side,dp(14),side,dp(26));scroll.addView(root,new FrameLayout.LayoutParams(-1,-2));syncSnow();
   boolean animatePage=!newShell&&(tabChanged||addressChanged||renderedOverview!=overview());renderedOverview=overview();
@@ -550,6 +550,7 @@ public class MainActivity extends Activity {
   if(entry!=null&&!simpleHome()&&visibleBlock("community"))communityCard(entry);
   captureBlock("community",blockStart);blockStart=root.getChildCount();
   todaySchedule(now.toLocalDate(),Arrays.copyOf(a,48),idx);captureBlock("today",blockStart);blockStart=root.getChildCount();
+  if(visibleBlock("planner125")&&!simpleHome())planningCard125();captureBlock("planner125",blockStart);blockStart=root.getChildCount();
   tomorrowSchedule(now.toLocalDate().plusDays(1),Arrays.copyOfRange(a,48,96),freshness);captureBlock("tomorrow",blockStart);blockStart=root.getChildCount();
   JSONObject f=fact();String updated=f==null?"":f.optString("update","");livePublication=meta("cloud","Оператор оновив: "+(updated.isEmpty()?"невідомо":updated),14);liveVerified=meta("phone","Остання успішна перевірка: "+(fetched==0?"ще немає даних":Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))),4);captureBlock("source",blockStart);
   applyHomeBlocks();
@@ -588,15 +589,15 @@ public class MainActivity extends Activity {
   LinearLayout help=groupSettings8("ПІДТРИМКА");settingsRow8(help,"Повідомити про помилку",this::bugReport);settingsRow8(help,"Про застосунок",this::about);settingsRow8(help,"Підтримка",()->openLink("https://lampo-svit.pp.ua/support"));}
  }
 
- private final String[] HOME_DEFAULT={"community","today","tomorrow","source"};
+ private final String[] HOME_DEFAULT={"community","today","planner125","tomorrow","source"};
  private final Map<String,List<View>> homeParts=new LinkedHashMap<>();
  private String homeMode(){return prefs==null?"compact":prefs.getString("homeMode","compact");}
  private boolean simpleHome(){return "simple".equals(homeMode());}
- private String blockLabel(String id){switch(id){case "intervals":return "Поточний і наступний інтервали";case "today":return "Графік на сьогодні";case "tomorrow":return "Графік на завтра";case "community":return "Фактична наявність світла";default:return "Джерело й час перевірки";}}
+ private String blockLabel(String id){switch(id){case "planner125":return "Вікно зі світлом та залишок на сьогодні";case "intervals":return "Поточний і наступний інтервали";case "today":return "Графік на сьогодні";case "tomorrow":return "Графік на завтра";case "community":return "Фактична наявність світла";default:return "Джерело й час перевірки";}}
  private List<String> blockOrder(){ArrayList<String> order=new ArrayList<>();for(String k:prefs.getString("homeOrder",String.join(",",HOME_DEFAULT)).split(","))if(Arrays.asList(HOME_DEFAULT).contains(k)&&!order.contains(k))order.add(k);for(String k:HOME_DEFAULT)if(!order.contains(k))order.add(k);return order;}
  private boolean visibleBlock(String id){return id.equals("today")||prefs.getBoolean("homeShow_"+id,true);}
  private void captureBlock(String id,int start){ArrayList<View> parts=new ArrayList<>();while(root.getChildCount()>start){View v=root.getChildAt(start);root.removeViewAt(start);parts.add(v);}homeParts.put(id,parts);}
- private void applyHomeBlocks(){for(String id:new String[]{"community","today","tomorrow","source"}){if(!visibleBlock(id)||(simpleHome()&&(id.equals("community")||id.equals("intervals"))))continue;List<View> views=homeParts.get(id);if(views==null)continue;for(View v:views){ViewGroup.LayoutParams p=v.getLayoutParams();if(p==null)add(root,v,10);else root.addView(v,p);}}}
+ private void applyHomeBlocks(){for(String id:HOME_DEFAULT){if(!visibleBlock(id)||(simpleHome()&&(id.equals("community")||id.equals("intervals"))))continue;List<View> views=homeParts.get(id);if(views==null)continue;for(View v:views){ViewGroup.LayoutParams p=v.getLayoutParams();if(p==null)add(root,v,10);else root.addView(v,p);}}}
  private void homeSettings(){
   sheet("Вигляд головного екрана","Статус, графік на сьогодні та критичні попередження завжди доступні.",l->{
    String[] names={"Компактний","Детальний","Спрощений"},modes={"compact","detail","simple"},descriptions={"Головне та короткий графік","Усі інтервали сьогодні","Великі елементи, менше дій"};
@@ -637,13 +638,14 @@ public class MainActivity extends Activity {
  private final Map<String,JSONObject> reportCache=new HashMap<>();
  private final Map<String,Long> reportChecked=new HashMap<>();
  private final Set<String> reportPending=new HashSet<>();
+ private final Set<String> reportStale125=new HashSet<>();
  private LinearLayout reportCardView,reportHead8,reportControls8;
  private TextView reportFold8;
  private String reportExpanded8="";
  private boolean reportAtBottom8=false;
  private JSONObject currentReport8(String key){JSONObject j=reportCache.get(key);if(j==null||j.optBoolean("failed"))return j;long now=System.currentTimeMillis()/1000;long expires=j.optLong("myExpiresAt",j.optLong("myUpdated",0)+1800),period=j.optLong("periodExpiresAt",0);if((period>0&&period<=now)||(!j.optString("myState").isEmpty()&&expires<=now)){reportCache.remove(key);reportChecked.remove(key);if(reportExpanded8.equals(key))reportExpanded8="";return null;}return j;}
  private void placeReport8(boolean animate){if(root==null||reportCardView==null||reportCardKey.isEmpty()||reportCardView.getParent()!=root)return;JSONObject j=currentReport8(reportCardKey);boolean voted=j!=null&&!j.optBoolean("failed")&&!j.optString("myState").isEmpty();int at=root.indexOfChild(reportCardView);if(voted){if(at!=root.getChildCount()-1){if(animate&&Motion.enabled(this))android.transition.TransitionManager.beginDelayedTransition(root,new android.transition.AutoTransition().setDuration(240));ViewGroup.LayoutParams lp=reportCardView.getLayoutParams();root.removeView(reportCardView);root.addView(reportCardView,lp);}reportAtBottom8=true;}else if(reportAtBottom8){reportAtBottom8=false;handler.post(()->{if(!isDestroyed()&&!isFinishing()&&tab==0&&reportCardView!=null&&reportCardView.getParent()==root)render();});}}
- private String voteTitle8(String label,JSONObject j,String key){return label+"  \uFFFC "+(j!=null&&!j.optBoolean("failed")&&j.optBoolean("enough")?String.valueOf(j.optInt(key)):"—");}
+ private String voteTitle8(String label,JSONObject j,String key){return label+"  \uFFFC "+(j!=null&&!j.optBoolean("failed")&&j.has(key)&&!j.isNull(key)&&j.optInt(key,-1)>=0?String.valueOf(j.optInt(key)):"—");}
  private CharSequence voteSpan8(String title,int ink){int at=title.indexOf('\uFFFC');if(at<0)return title;android.text.SpannableString out=new android.text.SpannableString(title);int size=dp(13);android.graphics.drawable.Drawable icon=new android.graphics.drawable.Drawable(){final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);public void draw(android.graphics.Canvas canvas){android.graphics.Rect b=getBounds();canvas.save();canvas.translate(b.left,b.top);canvas.scale(b.width()/24f,b.height()/24f);p.setColor(ink);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(2);p.setStrokeCap(android.graphics.Paint.Cap.ROUND);canvas.drawCircle(12,7,3,p);canvas.drawArc(5,12,19,26,180,180,false,p);canvas.restore();}public void setAlpha(int a){p.setAlpha(a);}public void setColorFilter(android.graphics.ColorFilter f){p.setColorFilter(f);}public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}};icon.setBounds(0,0,size,size);out.setSpan(new android.text.style.ImageSpan(icon,android.text.style.ImageSpan.ALIGN_BASELINE),at,at+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);return out;}
 
  private TextView reportSummary,reportOn,reportOff,reportDetailSummary,reportDetailOn,reportDetailOff,reportDetailClear;private String reportDetailKey="";
@@ -662,24 +664,24 @@ public class MainActivity extends Activity {
   JSONObject j=currentReport8(key);boolean ok=j!=null&&!j.optBoolean("failed")&&j.optBoolean("enough");String own=j==null?"":j.optString("myState");boolean pending=reportPending.contains(key);
   if(key.equals(reportCardKey)&&reportSummary!=null){
    paintVote(reportOn,voteTitle8("Є світло",j,"on"),Schedule.ON,"on".equals(own),pending);paintVote(reportOff,voteTitle8("Немає",j,"off"),Schedule.OFF,"off".equals(own),pending);
-   setTextIfDifferent(reportSummary,compactReport(j)+trustLabel(j));
+   setTextIfDifferent(reportSummary,compactReport(j)+trustLabel(j)+(reportStale125.contains(key)?" · Не оновлено":""));
    boolean folded=!own.isEmpty()&&!key.equals(reportExpanded8);boolean was=reportFold8.getVisibility()==View.VISIBLE;
    if(was!=folded&&reportCardView.getParent()==root&&Motion.enabled(this))android.transition.TransitionManager.beginDelayedTransition(root,new android.transition.AutoTransition().setDuration(240));
    reportFold8.setVisibility(folded?View.VISIBLE:View.GONE);reportHead8.setVisibility(folded?View.GONE:View.VISIBLE);reportControls8.setVisibility(folded?View.GONE:View.VISIBLE);reportSummary.setVisibility(folded?View.GONE:View.VISIBLE);
-   if(folded){String label="Твій голос: "+("on".equals(own)?"є світло":"немає");long e=j.optLong("myExpiresAt",0);if(e>0)label+="  ·  до "+Instant.ofEpochSecond(e).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));reportFold8.setText(label+"  ⌄");}
+   if(folded){String label="Твій голос: "+("on".equals(own)?"є світло":"немає");long e=j.optLong("myExpiresAt",0);if(e>0)label+="  ·  до "+Instant.ofEpochSecond(e).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));reportFold8.setText(label+(reportStale125.contains(key)?" · Не оновлено":"")+"  ⌄");}
    if(own.isEmpty()&&key.equals(reportExpanded8))reportExpanded8="";
    placeReport8(was!=folded);
   }
   if(key.equals(reportDetailKey)&&reportDetailSummary!=null){
    paintVote(reportDetailOn,voteTitle8("Є світло",j,"on"),Schedule.ON,"on".equals(own),pending);paintVote(reportDetailOff,voteTitle8("Немає",j,"off"),Schedule.OFF,"off".equals(own),pending);
-   setTextIfDifferent(reportDetailSummary,reportMessage(j)+trustLabel(j));reportDetailClear.setEnabled(!pending&&!own.isEmpty());reportDetailClear.setAlpha(reportDetailClear.isEnabled()?1f:.4f);
+   setTextIfDifferent(reportDetailSummary,reportMessage(j)+trustLabel(j)+(reportStale125.contains(key)?" · Не оновлено":""));reportDetailClear.setEnabled(!pending&&!own.isEmpty());reportDetailClear.setAlpha(reportDetailClear.isEnabled()?1f:.4f);
   }
  }
  private void vote(String r,String g,String state){JSONObject previous=currentReport8(reportKey(r,g));loadReports(r,g,previous!=null&&!previous.optBoolean("failed")&&state.equals(previous.optString("myState"))?"clear":state,true);}
  private void loadReports(String r,String g,String state,boolean force){
   String key=reportKey(r,g);long now=SystemClock.elapsedRealtime();if(reportPending.contains(key)||(!force&&now-reportChecked.getOrDefault(key,-120000L)<(Reliability.saver(this)||Reliability.dataSaver(this)?180000:60000)))return;
   reportPending.add(key);updateReportCard(key);String token=installation("reportId");
-  reportsWorker.execute(()->{JSONObject result;try{result=apiPost("/reports",new JSONObject().put("region",r).put("group",g).put("token",token).put("state",state));}catch(Exception e){result=new JSONObject();try{result.put("failed",true).put("reason",Reliability.reason(e));}catch(Exception ignored){}}final JSONObject value=result;runOnUiThread(()->{if(isDestroyed())return;reportPending.remove(key);reportChecked.put(key,SystemClock.elapsedRealtime());if(reportCache.size()>100){reportCache.clear();reportChecked.clear();}if(!value.optBoolean("failed")||!reportCache.containsKey(key))reportCache.put(key,value);if(!state.equals("read")&&!value.optBoolean("failed"))reportExpanded8="";updateReportCard(key);if(!value.optBoolean("failed")){if(state.equals("clear"))prefs.edit().remove("communityVote_"+key).remove("communityVoteState_"+key).apply();CommunityAlerts.observe(this,r,g,value);}if(!state.equals("read"))Toast.makeText(this,value.optBoolean("failed")?"Не вдалося надіслати повідомлення":state.equals("clear")?"Голос скасовано":"Повідомлення враховано",Toast.LENGTH_SHORT).show();});});
+  reportsWorker.execute(()->{JSONObject result;try{result=apiPost("/reports",new JSONObject().put("region",r).put("group",g).put("token",token).put("state",state));}catch(Exception e){result=new JSONObject();try{result.put("failed",true).put("reason",Reliability.reason(e));}catch(Exception ignored){}}final JSONObject value=result;runOnUiThread(()->{if(isDestroyed())return;reportPending.remove(key);reportChecked.put(key,SystemClock.elapsedRealtime());if(reportCache.size()>100){reportCache.clear();reportChecked.clear();}if(value.optBoolean("failed")){reportStale125.add(key);}else reportStale125.remove(key);if(!value.optBoolean("failed")||!reportCache.containsKey(key))reportCache.put(key,value);if(!state.equals("read")&&!value.optBoolean("failed"))reportExpanded8="";updateReportCard(key);if(!value.optBoolean("failed")){if(state.equals("clear"))prefs.edit().remove("communityVote_"+key).remove("communityVoteState_"+key).apply();CommunityAlerts.observe(this,r,g,value);}if(!state.equals("read"))Toast.makeText(this,value.optBoolean("failed")?"Не вдалося надіслати повідомлення":state.equals("clear")?"Голос скасовано":"Повідомлення враховано",Toast.LENGTH_SHORT).show();});});
  }
  private void communityCard(JSONObject entry){
   String r=entry.optString("region"),g=entry.optString("group"),key=reportKey(r,g);reportCardKey=key;reportCardView=panel();reportCardView.setPadding(dp(12),dp(9),dp(12),dp(10));reportAtBottom8=false;
@@ -687,7 +689,7 @@ public class MainActivity extends Activity {
   LinearLayout head=row();reportHead8=head;weighted(head,text("Є світло зараз?",15,TEXT,true),0);TextView detail=text("Деталі ›",12,AMBER,true);detail.setGravity(Gravity.CENTER);detail.setMinHeight(dp(48));detail.setPadding(dp(8),0,0,0);detail.setOnClickListener(v->community(entry));head.addView(detail,new LinearLayout.LayoutParams(-2,-2));add(reportCardView,head,0);
   LinearLayout controls=row();reportControls8=controls;reportOn=action("Є світло",()->vote(r,g,"on"));reportOff=action("Немає",()->vote(r,g,"off"));for(TextView v:new TextView[]{reportOn,reportOff}){v.setMinHeight(dp(48));v.setPadding(dp(7),dp(8),dp(7),dp(8));v.setTextSize(13);}
   weighted(controls,reportOn,0);weighted(controls,reportOff,6);add(reportCardView,controls,0);reportSummary=text("",11,DIM,false);reportSummary.setMaxLines(1);reportSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);add(reportCardView,reportSummary,6);add(root,reportCardView,9);
-  currentReport8(key);updateReportCard(key);loadReports(r,g,"read",false);
+  currentReport8(key);updateReportCard(key);loadReports(r,g,"read",true);
  }
  private void community(JSONObject entry){
   String r=entry.optString("region"),g=entry.optString("group"),key=reportKey(r,g);reportDetailKey=key;
@@ -784,13 +786,18 @@ public class MainActivity extends Activity {
   if(m!=null&&m.canScheduleExactAlarms()){new AlertDialog.Builder(this).setTitle("Точні нагадування").setMessage("Android дозволяє точні будильники. Доставка все одно залежить від актуальності графіка, дозволу сповіщень та системних обмежень.").setPositiveButton("Зрозуміло",null).show();return;}
   new AlertDialog.Builder(this).setTitle("Точні нагадування").setMessage("За бажанням дозволь точні будильники для нагадувань за графіком. Без цього Android може затримати сповіщення.").setNegativeButton("Скасувати",null).setPositiveButton("Налаштування",(dialog,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));}catch(Exception e){Toast.makeText(this,"Налаштування недоступні на цьому пристрої",Toast.LENGTH_LONG).show();}}).show();
  }
+ private TextView liveWindow125,liveRemaining125;
+ private void planningCard125(){LinearLayout card=panel();add(card,text("Найближче вікно зі світлом",16,TEXT,true),0);liveWindow125=text("",15,GREEN,true);add(card,liveWindow125,6);liveRemaining125=text("",13,DIM,false);add(card,liveRemaining125,8);add(card,action("Знайти час ›",this::planning),8);add(root,card,10);updatePlanning125();}
+ private static String duration125(long minutes){return minutes>=60?minutes/60+" год "+minutes%60+" хв":minutes+" хв";}
+ private void updatePlanning125(){if(liveWindow125==null||liveRemaining125==null)return;ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);if(!"current".equals(Reliability.freshness(data,region,fetched,now.toInstant().toEpochMilli()))){setTextIfDifferent(liveWindow125,"Немає актуального графіка");setTextIfDifferent(liveRemaining125,"Залишок часу невідомий");return;}int[] today=slots(now.toLocalDate()),next=slots(now.toLocalDate().plusDays(1));int[] all=Arrays.copyOf(today,96);System.arraycopy(next,0,all,48,48);List<PowerPlanner.Window> windows=PowerPlanner.find(Collections.singletonList(all),now,1);if(windows.isEmpty())setTextIfDifferent(liveWindow125,"Немає відомого вікна зі світлом");else{PowerPlanner.Window w=windows.get(0);DateTimeFormatter fmt=DateTimeFormatter.ofPattern("dd.MM HH:mm");setTextIfDifferent(liveWindow125,w.start.format(fmt)+" – "+w.end.format(fmt)+" · "+duration125(Duration.between(w.start,w.end).toMinutes()));}long[] left=PowerPlanner.remainingToday(today,now);long known=left[Schedule.ON]+left[Schedule.OFF],unknown=left[Schedule.UNKNOWN]+left[Schedule.MAYBE];String value=known==0?"До кінця дня: недостатньо даних":"До кінця дня зі світлом за графіком: "+duration125(left[Schedule.ON]/60);if(unknown>0&&known>0)value+=" · Неповні дані";setTextIfDifferent(liveRemaining125,value);}
  private void planning(){
   if(addresses.length()==0){Toast.makeText(this,"Спочатку додай адресу",Toast.LENGTH_SHORT).show();return;}
   sheet("Планування зі світлом","Знайди спільний безперервний плановий проміжок сьогодні або завтра.",l->{
    ArrayList<JSONObject> places=new ArrayList<>();ArrayList<Toggle> checks=new ArrayList<>();for(int i:placeOrder()){JSONObject p=addresses.optJSONObject(i);if(p==null)continue;Toggle t=alertSwitch(placeName(p)+" · "+p.optString("group").replace("GPV",""),i==selected);add(l,t,6);places.add(p);checks.add(t);}
-   add(l,text("Мінімальна тривалість (хв)",14,TEXT,true),12);EditText minutes=numberField("15–1440",60);minutes.setText("60");add(l,minutes,6);
-   LinearLayout result=column();add(l,sheetButton("Знайти проміжки",true,()->{
-    result.removeAllViews();int need;try{need=number(minutes,15,1440);}catch(Exception e){minutes.setError("15–1440 хв");return;}
+   add(l,text("Мінімальна тривалість (хв)",14,TEXT,true),12);EditText minutes=numberField("15–1440",60);minutes.setText(String.valueOf(prefs.getInt("planMinimum125",60)));add(l,minutes,6);
+   LinearLayout presets=column();for(int[] options:new int[][]{{15,30,60},{90,120,180}}){LinearLayout line=row();for(int n:options)weighted(line,action(n+" хв",()->minutes.setText(String.valueOf(n))),6);add(presets,line,4);}add(l,presets,4);
+   LinearLayout result=column();Runnable search=()->{
+    result.removeAllViews();int need;try{need=number(minutes,15,1440);}catch(Exception e){minutes.setError("15–1440 хв");return;}prefs.edit().putInt("planMinimum125",need).apply();
     ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<int[]> schedules=new ArrayList<>();ArrayList<String> unavailable=new ArrayList<>();int count=0;for(int i=0;i<places.size();i++)if(checks.get(i).isChecked()){count++;JSONObject p=places.get(i);String region=p.optString("region"),g=p.optString("group");AddressSchedules.Snapshot s=AddressSchedules.read(this,region);if(!"current".equals(Reliability.freshness(s.data,region,s.checked,now.toInstant().toEpochMilli()))){unavailable.add(placeName(p));continue;}int[] today=ScheduleData.slots(s.data,g,now.toLocalDate()),tomorrow=ScheduleData.slots(s.data,g,now.toLocalDate().plusDays(1));if(!ScheduleWindow.hasData(today)&&!ScheduleWindow.hasData(tomorrow)){unavailable.add(placeName(p));continue;}int[] all=Arrays.copyOf(today,96);System.arraycopy(tomorrow,0,all,48,48);schedules.add(all);}
     if(count==0){add(result,text("Обери хоча б одну адресу.",14,AMBER,true),6);return;}
     if(!unavailable.isEmpty()){add(result,text("Немає підтверджених графіків: "+String.join(", ",unavailable)+". Спільний час не можна визначити.",14,AMBER,true),6);return;}
@@ -798,7 +805,7 @@ public class MainActivity extends Activity {
     PowerPlanner.Window longest=null;for(PowerPlanner.Window window:windows){if(longest==null||Duration.between(window.start,window.end).compareTo(Duration.between(longest.start,longest.end))>0)longest=window;}if(longest!=null)add(result,text("Найдовший доступний проміжок: "+ScheduleWindow.duration(Duration.between(longest.start,longest.end).toMillis()),15,GREEN,true),8);
     for(PowerPlanner.Window window:windows){LinearLayout box=panel();String start=window.start.format(DateTimeFormatter.ofPattern("dd.MM HH:mm")),end=window.end.format(DateTimeFormatter.ofPattern("dd.MM HH:mm"));add(box,text(start+" – "+end,15,GREEN,true),0);add(box,text(ScheduleWindow.duration(Duration.between(window.start,window.end).toMillis()),13,DIM,false),4);add(result,box,7);}
     add(result,text("Лише опубліковані планові ON-інтервали. Можливі й невідомі години не враховано. Це не гарантія фактичного світла.",12,DIM,false),8);Motion.wire(result);Motion.enter(result,dp(5));
-   }),10);add(l,result,8);
+   };add(l,sheetButton("Знайти проміжки",true,search),10);add(l,result,8);search.run();for(Toggle check:checks)check.setOnCheckedChangeListener((v,on)->search.run());minutes.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence q,int a,int c,int f){}public void onTextChanged(CharSequence q,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){search.run();}});
   });
  }
 

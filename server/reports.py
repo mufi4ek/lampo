@@ -10,8 +10,10 @@ TOKEN = re.compile(r"[a-f0-9]{32}")
 GROUP = re.compile(r"GPV[0-9]{1,4}(?:\.[0-9]{1,2})?")
 
 class Reports:
-    def __init__(self, database, threshold=3):
+    def __init__(self, database, threshold=3, public_counts=False):
+        # LAMPO_PUBLIC_COUNTS_125
         self.threshold = threshold
+        self.public_counts = public_counts
         self.database = str(database)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS reports (
@@ -75,7 +77,7 @@ class Reports:
         majority=max(counts,key=counts.get) if counts else ""
         trust="high" if total>=5 and agreement>=0.8 and fresh.get(majority,0)>=5 else "medium" if total>=3 and agreement>=0.67 else "low"
         return {"myState":own[0] if own else "", "myUpdated":own[1] if own else None, "trust":trust if total>=self.threshold else "insufficient",
-                "on":counts.get("on",0) if total>=self.threshold else None,
-                "off":counts.get("off",0) if total>=self.threshold else None,
+                "on":counts.get("on",0) if self.public_counts or total>=self.threshold else None,
+                "off":counts.get("off",0) if self.public_counts or total>=self.threshold else None,
                 "enough":total>=self.threshold,"windowMinutes":WINDOW//60,
                 "lastUpdated":db.execute("SELECT MAX(updated) FROM reports WHERE region=? AND subgroup=?",(region,group)).fetchone()[0] if total>=self.threshold else None}

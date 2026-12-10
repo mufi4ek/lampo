@@ -419,7 +419,7 @@ def create_app():
     app["address_gate"]=asyncio.Semaphore(2)
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
-    app["reports"]=Reports(CACHE/"reports.sqlite3")
+    app["reports"]=Reports(CACHE/"reports.sqlite3",public_counts=True)
     app["houses"]=Reports(CACHE/"houses.sqlite3",threshold=5)
     app["usage"]=Usage(CACHE/"usage.sqlite3")
     app["shares"]=Shares(CACHE/"shares.sqlite3")

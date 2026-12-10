@@ -14,5 +14,6 @@ public final class WidgetPlannerTest {
   assert PowerPlanner.find(Arrays.asList(x,y),now,180).isEmpty();
   Arrays.fill(y,Schedule.UNKNOWN);assert PowerPlanner.find(Arrays.asList(x,y),now,15).isEmpty();
   Arrays.fill(x,Schedule.OFF);Arrays.fill(x,46,52,Schedule.ON);w=PowerPlanner.find(Collections.singletonList(x),now,120);assert w.size()==1;assert w.get(0).end.toLocalDate().equals(now.toLocalDate().plusDays(1));
+  int[] remaining=new int[48];Arrays.fill(remaining,Schedule.OFF);Arrays.fill(remaining,22,24,Schedule.ON);remaining[24]=Schedule.UNKNOWN;remaining[25]=Schedule.MAYBE;long[] sums=PowerPlanner.remainingToday(remaining,now);assert sums[Schedule.ON]==50*60;assert sums[Schedule.UNKNOWN]==30*60;assert sums[Schedule.MAYBE]==30*60;assert Arrays.stream(sums).sum()==770*60;Arrays.fill(remaining,Schedule.UNKNOWN);assert PowerPlanner.remainingToday(remaining,now)[Schedule.UNKNOWN]==770*60;for(LocalDate dst:Arrays.asList(LocalDate.of(2026,3,29),LocalDate.of(2026,10,25))){Arrays.fill(remaining,Schedule.ON);long[] d=PowerPlanner.remainingToday(remaining,dst.atStartOfDay(Schedule.ZONE));assert d[Schedule.UNKNOWN]>0;assert Arrays.stream(d).sum()==Duration.between(dst.atStartOfDay(Schedule.ZONE),dst.plusDays(1).atStartOfDay(Schedule.ZONE)).getSeconds();}
  }
 }
