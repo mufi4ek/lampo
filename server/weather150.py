@@ -1,5 +1,7 @@
 """City-only MET Norway proxy. Never forwards home addresses or device coordinates."""
 import asyncio, math, time
+from collections import OrderedDict
+from settlements108 import Settlements
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
@@ -70,8 +72,13 @@ def normalize(raw, now):
     current=min(rows,key=lambda x:abs((parse_time(x["time"])-now).total_seconds()))
     return dict(current=current,hourly=[r for r in rows if parse_time(r["time"])>=now-timedelta(minutes=30)][:24],daily=daily)
 class Weather:
-    def __init__(self):
-        self.cache={};self.locks={};self.gate=asyncio.Semaphore(2);self.sun_cache={}
+    def __init__(self,catalog=None):
+        self.catalog=catalog;self.cache=OrderedDict();self.locks=[asyncio.Lock() for _ in range(32)];self.gate=asyncio.Semaphore(2);self.sun_cache=OrderedDict()
+    async def search(self,request):
+        if self.catalog is None or not self.catalog.path.is_file():return web.json_response({"error":"Settlement catalog unavailable"},status=503)
+        try:rows=await asyncio.to_thread(self.catalog.search,request.query.get("q",""))
+        except Exception:return web.json_response({"error":"Settlement catalog unavailable"},status=503)
+        return web.json_response({"places":rows,"source":"GeoNames · CC BY 4.0"})
     async def get_json(self,session,path,params,old=None):
         headers={"User-Agent":UA,"Accept":"application/json"}
         if old and old.get("modified"):headers["If-Modified-Since"]=old["modified"]
@@ -82,8 +89,10 @@ class Weather:
                 except (KeyError,ValueError,TypeError):pass
                 if response.status==304 and old:return dict(old,expiry=expiry)
                 response.raise_for_status()
-                raw=await response.content.read(2*1024*1024+1)
-                if len(raw)>2*1024*1024:raise ValueError("large forecast")
+                raw=bytearray()
+                async for chunk in response.content.iter_chunked(16384):
+                    raw.extend(chunk)
+                    if len(raw)>2*1024*1024:raise ValueError("large forecast")
                 import json
                 return dict(raw=json.loads(raw),expiry=expiry,modified=response.headers.get("Last-Modified"),checked=int(time.time()))
     async def sun(self,session,city,date,lat,lon):
@@ -96,19 +105,27 @@ class Weather:
             value=(props.get(name) or {}).get("time")
             if value:events[name]=parse_time(value).isoformat()
         self.sun_cache[key]=dict(events=events,expiry=time.time()+86400)
-        if len(self.sun_cache)>200:self.sun_cache={k:v for k,v in self.sun_cache.items() if v["expiry"]>time.time()}
+        self.sun_cache.move_to_end(key)
+        while len(self.sun_cache)>256:self.sun_cache.popitem(last=False)
         return events
     async def get(self,request):
         city=request.match_info["city"]
-        if city not in CITIES:return web.json_response({"error":"Unknown city"},status=404)
-        name,lat,lon=CITIES[city];now=datetime.now(ZONE)
-        async with self.locks.setdefault(city,asyncio.Lock()):
+        place=CITIES.get(city)
+        if place is None and self.catalog is not None and self.catalog.path.is_file():
+            try:place=await asyncio.to_thread(self.catalog.get,city)
+            except Exception:pass
+        if place is None:return web.json_response({"error":"Unknown city"},status=404)
+        name,lat,lon=place;now=datetime.now(ZONE)
+        async with self.locks[hash(city)%len(self.locks)]:
             old=self.cache.get(city)
             if not old or old["expiry"]<=time.time():
                 try:self.cache[city]=await self.get_json(request.app["session"],"locationforecast/2.0/complete",dict(lat=lat,lon=lon),old)
                 except Exception:
                     if not old or time.time()-old["checked"]>86400:return web.json_response({"error":"Weather unavailable"},status=503)
-            record=self.cache[city]
+            record=self.cache.get(city) or old
+            if record is None:return web.json_response({"error":"Weather unavailable"},status=503)
+            self.cache[city]=record;self.cache.move_to_end(city)
+            while len(self.cache)>64:self.cache.popitem(last=False)
             try:data=normalize(record["raw"],now)
             except ValueError:return web.json_response({"error":"Weather unavailable"},status=503)
             sun=[]

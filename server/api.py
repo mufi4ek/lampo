@@ -20,6 +20,7 @@ from reports import Reports, TOKEN, GROUP
 from usage import Usage
 from shares import Shares
 from weather150 import Weather
+from settlements108 import Settlements
 from reliability import suspension, revision, checked_at, source_matrix
 import time
 
@@ -130,7 +131,7 @@ async def catalog(request):
     return reply({"regions":rows})
 
 async def health(request):
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.0.0","cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.1","cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
@@ -395,7 +396,7 @@ async def access_control(request,handler):
     web_secret=os.environ.get("LAMPO_WEB_TOKEN","")
     web_token=request.headers.get("X-Lampo-Web-Token","")
     if len(web_secret)>=32 and peer in ("127.0.0.1","::1") and web_token and hmac.compare_digest(web_token.encode(),web_secret.encode()):
-        if request.method!="GET" or not (request.path in ("/catalog","/address") or re.fullmatch(r"/weather/[a-z-]+",request.path) or re.fullmatch(r"/[a-z0-9-]+\.json",request.path) or re.fullmatch(r"/shares/[A-Za-z0-9_-]{43}",request.path)):
+        if request.method!="GET" or not (request.path in ("/catalog","/address") or re.fullmatch(r"/weather/(?:[a-z-]+|gn-[0-9]{1,12})",request.path) or re.fullmatch(r"/[a-z0-9-]+\.json",request.path) or re.fullmatch(r"/shares/[A-Za-z0-9_-]{43}",request.path)):
             return deny(403,"Read-only web access")
         if not limits.allow(("web","read"),240,60):return deny(429,"Too many requests")
         response=await handler(request)
@@ -420,6 +421,8 @@ async def access_control(request,handler):
     request["device_identity"]=device
     if not limits.allow(("device",identity),60,60):
         return deny(429,"Too many requests")
+    if request.path.startswith("/weather/") and not limits.allow(("weather",identity),12,60):
+        return deny(429,"Too many weather requests")
     if request.path=="/address" and not limits.allow(("address",identity),12,60):
         return deny(429,"Too many address requests")
     if request.path=="/push/register" and not limits.allow(("push",identity),10,60):
@@ -455,8 +458,9 @@ def create_app():
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get("/health",health)
     app.router.add_get("/catalog",catalog)
-    app["weather150"]=Weather()
-    app.router.add_get("/weather/{city:[a-z-]+}",app["weather150"].get)
+    app["weather150"]=Weather(Settlements(CACHE/"settlements.sqlite3"))
+    app.router.add_get("/weather/search",app["weather150"].search)
+    app.router.add_get("/weather/{city:[a-z-]+|gn-[0-9]+}",app["weather150"].get)
     app.router.add_get("/address",address)
     app.router.add_get("/{region:[a-z0-9-]+}.json",schedule)
     return app

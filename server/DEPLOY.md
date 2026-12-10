@@ -28,3 +28,16 @@ POST /house: тільки приватний випадковий код; нем
 FCM, повідомлення про розбіжність та видалення голосу. Схема reports.sqlite3
 сумісна з попередньою версією; houses.sqlite3 створюється автоматично.
 Без реальної перевірки VPS не вважайте серверний реліз прийнятим.
+
+## Weather settlement catalog (1.5.1)
+Import the country dump and official admin names once after deployment, as the owner of the Lampo cache directory. Use the actual LAMPA_CACHE if customized. The previous database remains intact on import failure. GeoNames CC BY 4.0 (https://www.geonames.org/export/).
+
+```sh
+cd /opt/lampo/server
+T=$(mktemp -d)
+curl -fSL --retry 3 https://download.geonames.org/export/dump/UA.zip -o "$T/UA.zip"
+curl -fSL --retry 3 https://download.geonames.org/export/dump/admin1CodesASCII.txt -o "$T/admin1CodesASCII.txt"
+/opt/lampo/.venv-service/bin/python settlements108.py "$T/UA.zip" "$T/admin1CodesASCII.txt" /var/lib/lampa/settlements.sqlite3
+rm -r "$T"
+```
+The app searches settlements by name; an explicit selection is needed when names are ambiguous. MET Norway uses rounded settlement coordinates from the catalog, not home addresses. No restart necessary after atomic import. Verify actual catalog count and weather endpoint with an authorized app.
