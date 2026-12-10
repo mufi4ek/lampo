@@ -18,7 +18,8 @@ final class Reliability {
  static final String ACTION="ua.lampa.app.SCHEDULE_CHANGED";
  static final int SYNC_JOB=4120;
  static android.content.SharedPreferences settings(Context c){return Alerts.settings(c);}
- static boolean saver(Context c){PowerManager p=c.getSystemService(PowerManager.class);return settings(c).getBoolean("batterySaver",false)||(p!=null&&p.isPowerSaveMode());}
+ static String powerMode(Context c){String mode=settings(c).getString("powerMode150",settings(c).getBoolean("batterySaver",false)?"economy":"auto");return Arrays.asList("normal","economy","auto").contains(mode)?mode:"auto";}
+ static boolean saver(Context c){PowerManager p=c.getSystemService(PowerManager.class);String mode=powerMode(c);return mode.equals("economy")||mode.equals("auto")&&p!=null&&p.isPowerSaveMode();}
  static boolean dataSaver(Context c){return settings(c).getBoolean("dataSaver",false);}
  static boolean metered(Context c){ConnectivityManager m=c.getSystemService(ConnectivityManager.class);return m!=null&&m.isActiveNetworkMetered();}
  static boolean online(Context c){ConnectivityManager m=c.getSystemService(ConnectivityManager.class);if(m==null)return true;Network n=m.getActiveNetwork();NetworkCapabilities caps=n==null?null:m.getNetworkCapabilities(n);return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}

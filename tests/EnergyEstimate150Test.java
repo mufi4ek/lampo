@@ -1,0 +1,2 @@
+package ua.svitlo.app;
+public final class EnergyEstimate150Test {public static void main(String[] a){assert Math.abs(EnergyEstimate150.hours(1000,150,100,90)-6)<0.0001;assert EnergyEstimate150.hours(1000,150,0,90)==0;assert Double.isNaN(EnergyEstimate150.hours(1000,0,100,90));assert Double.isNaN(EnergyEstimate150.hours(1000,150,101,90));assert Double.isNaN(EnergyEstimate150.hours(1000,150,100,101));assert Double.isNaN(EnergyEstimate150.hours(Double.NaN,150,100,90));}}
