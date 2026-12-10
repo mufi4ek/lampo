@@ -1,4 +1,4 @@
-# ЛампоСвіт API 1.0.0 · build 101
+# ЛампоСвіт API 1.5.1 · build 116
 
 Пакет містить тільки вихідний код сервера, requirements.txt і тести. Не містить
 конфігурації VPS, токенів, ключів Firebase, SQLite чи кешу користувачів.
@@ -18,7 +18,7 @@
    поверх кешу або venv. Не змінюйте reverse proxy, ключі та порт.
 5. Запустіть той самий systemd unit. Перевірте `systemctl status <service>`,
    `journalctl -u <service> -n 50 --no-pager` і
-   `curl -fsS https://api.lampo.pp.ua/health`. Очікується apiVersion 1.0.0.
+   `curl -fsS https://api.lampo.pp.ua/health`. Очікується apiVersion 1.5.1.
 6. При помилці зупиніть сервіс і відновіть резервну копію коду, за необхідності
    бази (лише після зупинки сервісу), запустіть попередню версію.
 
@@ -46,3 +46,7 @@ The app searches settlements by name; an explicit selection is needed when names
 Ukrainian labels use explicit current `uk` alternate names only; other-language aliases remain searchable. Missing Ukrainian names are excluded from search, not guessed. The importer reports localized coverage. Reimport an existing catalog after upgrading.
 
 Build 115: `/health` reports total and Ukrainian-labeled settlement counts. `/weather/resolve` accepts exact settlement name and oblast and returns a unique match or null. No guessed weather location.
+
+## One-command update (build 116)
+After extracting the server package, run `bash update.sh` as root. The script expects an existing active `lampo` unit and matching installed requirements file. It validates dependencies, tests code in an isolated cache, imports localized GeoNames data, backs up code and the previous settlement catalog, restarts the service and rolls back code/catalog on a failed health check. It does not replace user SQLite databases, unit settings, secrets or the Python environment. Inspect backups in /root. If requirements differ, review and install them separately before running the installer (dependency changes are not automatically rolled back).
+For local regional diagnostics run `cd /opt/lampo/server && /opt/lampo/.venv-service/bin/python diagnose_regions.py` with the same LAMPA_CACHE as the service. This is read-only and shows cached/current state and source capabilities, not user addresses or credentials. Actual provider coverage must be checked on VPS.
