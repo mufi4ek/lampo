@@ -2,7 +2,8 @@ import tempfile
 import sqlite3
 import unittest
 from pathlib import Path
-from settlements108 import Settlements,norm
+from settlements108 import Settlements,norm,ukrainian_names
+import zipfile
 
 class SettlementTests(unittest.TestCase):
  def test_search_and_id(self):
@@ -18,3 +19,15 @@ class SettlementTests(unittest.TestCase):
    self.assertEqual(c.get("gn-1"),("Тестове",50.1,30.1))
    self.assertIsNone(c.get("gn-1/../../"))
    self.assertEqual(c.search(""),[])
+
+ def test_explicit_language_and_preferred_name(self):
+  with tempfile.TemporaryDirectory() as folder:
+   archive=Path(folder)/"UA.zip"
+   with zipfile.ZipFile(archive,"w") as z:
+    z.writestr("UA.txt","\n".join([
+     "1\t42\tru\tОбухов\t1\t\t\t\t\t",
+     "2\t42\tuk\tОбухів\t1\t\t\t\t\t",
+     "3\t42\tuk\tСтара назва\t1\t\t\t1\t\t",
+     "4\t43\tru\tКиев\t1\t\t\t\t\t",
+     "5\t42\tuk\tІнша назва\t\t\t\t\t\t"]))
+   self.assertEqual(ukrainian_names(archive,{42,43}),{42:"Обухів"})

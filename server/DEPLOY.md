@@ -37,7 +37,10 @@ cd /opt/lampo/server
 T=$(mktemp -d)
 curl -fSL --retry 3 https://download.geonames.org/export/dump/UA.zip -o "$T/UA.zip"
 curl -fSL --retry 3 https://download.geonames.org/export/dump/admin1CodesASCII.txt -o "$T/admin1CodesASCII.txt"
-/opt/lampo/.venv-service/bin/python settlements108.py "$T/UA.zip" "$T/admin1CodesASCII.txt" /var/lib/lampa/settlements.sqlite3
+curl -fSL --retry 3 https://download.geonames.org/export/dump/alternatenames/UA.zip -o "$T/alternates.zip"
+/opt/lampo/.venv-service/bin/python settlements108.py "$T/UA.zip" "$T/admin1CodesASCII.txt" /var/lib/lampa/settlements.sqlite3 --alternates "$T/alternates.zip"
 rm -r "$T"
 ```
 The app searches settlements by name; an explicit selection is needed when names are ambiguous. MET Norway uses rounded settlement coordinates from the catalog, not home addresses. No restart necessary after atomic import. Verify actual catalog count and weather endpoint with an authorized app.
+
+Ukrainian labels use explicit current `uk` alternate names only; other-language aliases remain searchable. Missing Ukrainian names are excluded from search, not guessed. The importer reports localized coverage. Reimport an existing catalog after upgrading.
