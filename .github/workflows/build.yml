@@ -43,7 +43,7 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.5.0-105
+          name: Lampo-Server-1.5.0-106
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Build permanently signed APK
@@ -58,10 +58,19 @@ jobs:
           export LAMPO_KEYSTORE_PATH="$RUNNER_TEMP/lampo-release.jks"
           trap 'rm -f "$LAMPO_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$LAMPO_KEYSTORE_PATH"
-          gradle --no-daemon :app:assembleRelease
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:assembleRelease :app:bundleRelease; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep $((attempt * 20))
+          done
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Lampo-APK
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampo-AAB
+          path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
