@@ -1,0 +1,3 @@
+package ua.svitlo.app;
+import java.util.*;
+public final class ScheduleChanges150Test {public static void main(String[] args){int[] a=new int[48],b=new int[48];Arrays.fill(a,Schedule.ON);Arrays.fill(b,Schedule.ON);Arrays.fill(a,28,32,Schedule.OFF);Arrays.fill(b,28,36,Schedule.OFF);String x=ScheduleChanges150.describe(a,b,0);assert x.contains("продовжено")&&x.contains("+120");assert ScheduleChanges150.describe(b,a,0).contains("скорочено");assert ScheduleChanges150.describe(a,a,0).isEmpty();Arrays.fill(b,Schedule.UNKNOWN);assert ScheduleChanges150.describe(a,b,0).isEmpty();Arrays.fill(b,Schedule.ON);assert ScheduleChanges150.describe(a,b,0).contains("скасовано");}}

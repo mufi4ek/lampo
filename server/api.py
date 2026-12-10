@@ -208,7 +208,7 @@ async def share_create(request):
         return reply({"error":"Too many requests"},429)
     try:
         obj=await request.json()
-        return reply(request.app["shares"].create(obj.get("entries"),valid_group))
+        return reply(request.app["shares"].create(obj.get("entries"),valid_group,ttl_days=obj.get("ttlDays",7)))
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid share"},400)
 

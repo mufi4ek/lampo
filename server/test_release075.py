@@ -24,6 +24,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertIsNone(s.get(result["token"],103))
         new=s.create(data,lambda r,g:True,100)
         self.assertIsNone(s.get(new["token"],100+7*86400))
+    def test_share_expiry_options(self):
+        s=Shares(self.path/"shares.db")
+        data=[{"region":"kyiv-region","group":"GPV5.2"}]
+        for days in (1,7,30):
+            result=s.create(data,lambda r,g:True,100,ttl_days=days)
+            self.assertIsNotNone(s.get(result["token"],100+days*86400-1))
+            self.assertIsNone(s.get(result["token"],100+days*86400))
+        result=s.create(data,lambda r,g:True,100,ttl_days=0)
+        self.assertIsNotNone(s.get(result["token"],100+365*86400))
+        self.assertTrue(s.revoke(result["token"],result["revoke"],101))
+        for value in (-1,2,True,"7"):
+            with self.assertRaises(ValueError):s.create(data,lambda r,g:True,100,ttl_days=value)
     def test_share_invalid(self):
         s=Shares(self.path/"shares.db")
         for data in ([],[{}],[{"region":"bad","group":"GPV5.2"}]):

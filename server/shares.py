@@ -21,7 +21,7 @@ class Shares:
         db.execute("DELETE FROM shares WHERE expires<=?",(now,))
     def purge(self):
         with closing(sqlite3.connect(self.path)) as db,db:self._clean(db,int(time.time()))
-    def create(self,entries,valid,now=None):
+    def create(self,entries,valid,now=None,ttl_days=7):
         now=int(time.time() if now is None else now)
         if not isinstance(entries,list) or not 1<=len(entries)<=10:
             raise ValueError("Select 1–10 addresses")
@@ -38,7 +38,9 @@ class Shares:
                 if v.strip():row[k]=v.strip()
             clean.append(row)
         token,rev=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
-        expires=now+7*86400
+        if type(ttl_days) is not int or ttl_days not in (0,1,7,30):raise ValueError("Invalid expiry")
+        # 0 = until revoked, bounded by existing overall share capacity.
+        expires=now+ttl_days*86400 if ttl_days else 253402300799
         with closing(sqlite3.connect(self.path)) as db,db:
             self._clean(db,now)
             if db.execute("SELECT count(*) FROM shares").fetchone()[0]>=10000:raise ValueError("Share capacity")

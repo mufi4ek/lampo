@@ -73,7 +73,7 @@ final class Alerts {
   PendingIntent open=PendingIntent.getActivity(c,STATUS_ID,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification publicNote=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт").setContentText("Відкрий застосунок для перегляду графіка").setVisibility(Notification.VISIBILITY_PUBLIC).build();
   Notification.Builder notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote);
-  if(target>clock)notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);else notification.setShowWhen(false);
+  if(target>clock){notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);long start=ScheduleWindow.boundary(now.toLocalDate(),w.start).toInstant().toEpochMilli();if(target>start){int progress=(int)Math.max(0,Math.min(100,100.0*(clock-start)/(target-start)));notification.setProgress(100,progress,false);}}else notification.setShowWhen(false);
   n.notify(STATUS_ID,notification.build());return nextRefresh>clock?nextRefresh:Long.MAX_VALUE;
  }
  static PendingIntent alarmIntent(Context c){return PendingIntent.getBroadcast(c,ALARM,new Intent(c,AlertReceiver.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
@@ -110,7 +110,7 @@ final class Alerts {
  static void clean(Context c){SharedPreferences p=cache(c);SharedPreferences.Editor e=p.edit();long cutoff=System.currentTimeMillis()-4*24*60*MINUTE;for(Map.Entry<String,?> entry:p.getAll().entrySet())if(entry.getKey().startsWith("sent_")&&entry.getValue() instanceof Long&&(Long)entry.getValue()<cutoff)e.remove(entry.getKey());e.apply();}
  static String label(JSONObject p){return (p.optString("name","").trim().isEmpty()?p.optString("address"):p.optString("name"))+" · "+p.optString("group").replace("GPV","");}
  static boolean differentFuture(JSONObject old,JSONObject next,String group){
-  ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(next,date,group);for(int i=day==0?now.getHour()*2+now.getMinute()/30+1:0;i<48;i++)if(a[i]!=Schedule.UNKNOWN&&b[i]!=Schedule.UNKNOWN&&a[i]!=b[i])return true;}return false;
+  ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(next,date,group);for(int i=day==0?now.getHour()*2+now.getMinute()/30:0;i<48;i++)if(a[i]!=Schedule.UNKNOWN&&b[i]!=Schedule.UNKNOWN&&a[i]!=b[i])return true;}return false;
  }
  static synchronized void accept(Context c,String region,JSONObject d){accept(c,region,d,System.currentTimeMillis(),"");}
  static synchronized void accept(Context c,String region,JSONObject d,long verified,String etag){
@@ -121,7 +121,11 @@ final class Alerts {
   if("current".equals(Reliability.freshness(d,region,verified,System.currentTimeMillis())))HistoryStore.record(c,region,d);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
-   if(!Reliability.suspended(d)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group))sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+". Перевір оновлені години у ЛампоСвіт.");
+   if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group)){
+    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<String> changes=new ArrayList<>();
+    for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int from=day==0?now.getHour()*2+now.getMinute()/30:0;String change=ScheduleChanges150.describe(slots(old,date,group),slots(d,date,group),from);if(!change.isEmpty())changes.add(date.format(DateTimeFormatter.ofPattern("dd.MM"))+" · "+change);}
+    if(!changes.isEmpty())sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+"\n"+String.join("\n",changes));
+   }
    if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&valid(old,region)&&!quiet(place)){
     ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);LocalDate tomorrow=now.toLocalDate().plusDays(1);
     if(place.optBoolean("notifyTomorrow",true)&&!ReminderRules.published(slots(old,tomorrow,group))&&ReminderRules.published(slots(d,tomorrow,group)))sendOnce(c,id+"|tomorrow",id+"|tomorrow|"+tomorrow,"Графік на завтра опубліковано",label(place)+" · "+tomorrow.format(DateTimeFormatter.ofPattern("dd.MM")));

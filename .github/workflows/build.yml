@@ -22,7 +22,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Run schedule and server tests
         run: |
-          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java app/src/main/java/ua/svitlo/app/AddressPreview.java tests/AddressPreviewTest.java app/src/main/java/ua/svitlo/app/WidgetIntervals.java app/src/main/java/ua/svitlo/app/PowerPlanner.java app/src/main/java/ua/svitlo/app/WidgetLayoutBudget.java tests/WidgetPlannerTest.java app/src/main/java/ua/svitlo/app/AddressSearch.java tests/AddressSearchTest.java app/src/main/java/ua/svitlo/app/EnergyEstimate150.java tests/EnergyEstimate150Test.java
+          javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java app/src/main/java/ua/svitlo/app/AddressPreview.java tests/AddressPreviewTest.java app/src/main/java/ua/svitlo/app/WidgetIntervals.java app/src/main/java/ua/svitlo/app/PowerPlanner.java app/src/main/java/ua/svitlo/app/WidgetLayoutBudget.java tests/WidgetPlannerTest.java app/src/main/java/ua/svitlo/app/AddressSearch.java tests/AddressSearchTest.java app/src/main/java/ua/svitlo/app/EnergyEstimate150.java tests/EnergyEstimate150Test.java app/src/main/java/ua/svitlo/app/ScheduleChanges150.java tests/ScheduleChanges150Test.java
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleWindowTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.ReminderRulesTest
@@ -31,6 +31,7 @@ jobs:
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.WidgetPlannerTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.AddressSearchTest
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.EnergyEstimate150Test
+          java -ea -cp /tmp/lampo-tests ua.svitlo.app.ScheduleChanges150Test
           python3 -m pip install aiohttp
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py
