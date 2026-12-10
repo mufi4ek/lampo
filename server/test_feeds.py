@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 from normalize import KYIV
-from feeds import convert,FEEDS
+from feeds import convert,FEEDS,constrain_groups
 
 NOW=datetime(2026,12,7,12,0,tzinfo=KYIV)
 DAY=str(int(NOW.replace(hour=0).timestamp()))
@@ -28,3 +28,7 @@ class FeedTests(unittest.TestCase):
         self.assertEqual((h["1"],h["2"]),("s12","s31"))
     def test_coverage(self):
         self.assertEqual(len(FEEDS),19)
+
+    def test_fallback_filters_other_operator_and_old_group(self):
+        d={"fact":{"data":{DAY:{"GPV1.1":{"1":"yes"},"GPV1.2":{"1":"no"},"GPV1001.1":{"1":"no"}}}}}
+        self.assertEqual(set(constrain_groups(d,"dnipro",("1.1",))["fact"]["data"][DAY]),{"GPV1.1"})

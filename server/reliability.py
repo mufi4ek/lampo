@@ -29,7 +29,7 @@ def checked_at(data):
 def source_matrix(region,op,feeds,dtek):
     choices=[]
     if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
-    if region not in dtek and region!="cek":
+    if region not in ("crimea","sevastopol"):
         for src in op.sources:
             if hasattr(src,"fetch") and src.__class__.__name__!="AddressSource":choices.append({"kind":"operator","name":src.name})
     return choices

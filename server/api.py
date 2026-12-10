@@ -13,7 +13,7 @@ from aiohttp import web
 from ua_outages import OPERATORS, AddressSource, Fetcher, now_kyiv
 from ua_outages.http import new_session, CachingFetcher, ResponseCache, Throttle
 from normalize import normalize, has_today, should_replace, timestamp, observation_stamp
-from feeds import FEEDS, DTEK, fetch_mirror
+from feeds import FEEDS, DTEK, fetch_mirror, constrain_groups
 from push import Push
 from access import Devices, Limits, AppCheck
 from reports import Reports, TOKEN, GROUP
@@ -64,14 +64,16 @@ async def refresh(session,region,op):
             candidates.append(await asyncio.wait_for(fetch_mirror(session,region,now),25))
         except Exception as exc:
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
-    # DTEK and CEK: keep their explicit operator feeds; never substitute YASNO.
-    if region not in DTEK and region != "cek" and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not any(has_today(d,now) and timestamp(d)>0 and -300<=now.timestamp()-timestamp(d)<86400 and should_replace(previous,d,now) for d in candidates)):
+    # Prefer existing mirrors. When unavailable, use only registered sources for the same operator.
+    if region not in ("crimea","sevastopol") and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not any(has_today(d,now) and timestamp(d)>0 and -300<=now.timestamp()-timestamp(d)<86400 and should_replace(previous,d,now) for d in candidates)):
         for src in op.sources:
             if isinstance(src,AddressSource):
                 continue
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
-                data=observation_stamp(normalize(region,result,op.name+" · "+src.name,now),previous,now)
+                data=normalize(region,result,op.name+" · "+src.name,now)
+                if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
+                data=observation_stamp(data,previous,now)
                 if has_today(data,now) and timestamp(data) and -300<=now.timestamp()-timestamp(data)<86400 and should_replace(previous,data,now):
                     data["sourceKind"]="operator"
                     candidates.append(data)
