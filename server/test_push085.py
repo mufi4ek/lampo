@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime,timedelta
 from normalize import KYIV,STAMP
-from push import leads,clean_pref,events
+from push import leads,clean_pref,events,describe_change
 
 NOW=datetime(2026,12,8,10,0,tzinfo=KYIV)
 GROUP="GPV5.2"
@@ -46,3 +46,19 @@ class Push085Tests(unittest.TestCase):
         d["checkedAt"]=int(NOW.timestamp())
         d["attention"]={"text":"Через екстрені відключення графіки не діють."}
         self.assertEqual(list(events(d,None,prefs(),NOW)),[])
+
+    def test_detailed_change_and_combined_cancel(self):
+        a="1"*28+"2"*4+"1"*16
+        b="1"*28+"2"*8+"1"*12
+        summary=describe_change(a,b,0)
+        self.assertIn("продовжено",summary)
+        self.assertIn("14:00–16:00",summary)
+        self.assertIn("14:00–18:00",summary)
+        self.assertIn("+120",summary)
+        self.assertIn("перенесено",describe_change(a,"1"*30+"2"*4+"1"*14,0))
+        self.assertEqual(describe_change(a,"0"*48,0),"")
+        self.assertEqual(describe_change(a,b,36),"")
+        result=list(events(data("1"*48),data(a),prefs(changes=True,cancel=True),NOW))
+        self.assertIn("change",[x[0] for x in result])
+        self.assertNotIn("cancel",[x[0] for x in result])
+        self.assertIn("скасовано",next(x[3] for x in result if x[0]=="change"))

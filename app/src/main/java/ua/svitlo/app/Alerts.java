@@ -121,15 +121,16 @@ final class Alerts {
   if("current".equals(Reliability.freshness(d,region,verified,System.currentTimeMillis())))HistoryStore.record(c,region,d);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
-   if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0&&differentFuture(old,d,group)){
+   boolean combinedChange=false;
+   if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0){
     ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<String> changes=new ArrayList<>();
     for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int from=day==0?now.getHour()*2+now.getMinute()/30:0;String change=ScheduleChanges150.describe(slots(old,date,group),slots(d,date,group),from);if(!change.isEmpty())changes.add(date.format(DateTimeFormatter.ofPattern("dd.MM"))+" · "+change);}
-    if(!changes.isEmpty())sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+"\n"+String.join("\n",changes));
+    if(!changes.isEmpty()){combinedChange=true;sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+"\n"+String.join("\n",changes));}
    }
    if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&valid(old,region)&&!quiet(place)){
     ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);LocalDate tomorrow=now.toLocalDate().plusDays(1);
     if(place.optBoolean("notifyTomorrow",true)&&!ReminderRules.published(slots(old,tomorrow,group))&&ReminderRules.published(slots(d,tomorrow,group)))sendOnce(c,id+"|tomorrow",id+"|tomorrow|"+tomorrow,"Графік на завтра опубліковано",label(place)+" · "+tomorrow.format(DateTimeFormatter.ofPattern("dd.MM")));
-    if(place.optBoolean("notifyCancel",true))for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано за графіком",label(place)+" · "+date.format(DateTimeFormatter.ofPattern("dd.MM"))+" "+Schedule.time(i)+"–"+Schedule.time(j));}i=j;}}
+    if(place.optBoolean("notifyCancel",true)&&!combinedChange)for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано за графіком",label(place)+" · "+date.format(DateTimeFormatter.ofPattern("dd.MM"))+" "+Schedule.time(i)+"–"+Schedule.time(j));}i=j;}}
    }
    String text=notice(d);
    if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&emergency(text))sendOnce(c,id+"|emergency",id+"|emergency|"+noticeEvent(text),"Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
