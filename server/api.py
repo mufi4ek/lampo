@@ -223,21 +223,36 @@ async def share_revoke(request):
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid request"},400)
 
-def report_interval(data,group):
-    now=now_kyiv()
-    day=str(int(now.replace(hour=0,minute=0,second=0,microsecond=0).timestamp()))
-    hours=(data or {}).get("fact",{}).get("data",{}).get(day,{}).get(group,{})
+# LAMPO_INTERVAL_VOTES_V8
+from datetime import timedelta
+
+def report_period(data,group,now=None):
+    now=now or now_kyiv()
+    midnight=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    stamp=now.timestamp()
     mapping={"yes":"11","no":"22","maybe":"33","first":"21","second":"12","mfirst":"31","msecond":"13","unknown":"00"}
-    cells=""
-    for i in range(1,25):
-        v=hours.get(str(i),"unknown")
-        cells+=v[1:] if isinstance(v,str) and re.fullmatch("s[0-3]{2}",v) else mapping.get(v,"00")
-    at=now.hour*2+now.minute//30
+    def day(offset):
+        key=str(int((midnight+timedelta(days=offset)).timestamp()))
+        hours=(data or {}).get("fact",{}).get("data",{}).get(key,{}).get(group,{})
+        return "".join(v[1:] if isinstance(v,str) and re.fullmatch("s[0-3]{2}",v) else mapping.get(v,"00") for v in (hours.get(str(i),"unknown") for i in range(1,25)))
+    cells=day(-1)+day(0)+day(1)
+    at=48+now.hour*2+now.minute//30
     state=cells[at]
-    start=at
+    fresh=bool(data and not suspension(data) and not data.get("scheduleSuspended") and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and -300<=stamp-timestamp(data)<86400 and -300<=stamp-checked_at(data)<1800)
+    if not fresh or state not in "12":
+        return "unconfirmed",0,None
+    start,end=at,at+1
     while start>0 and cells[start-1]==state:start-=1
-    fresh=bool(data and not suspension(data) and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and abs(now.timestamp()-timestamp(data))<86400 and 0<=now.timestamp()-checked_at(data)<1800)
-    return f"{day}:{start}:{state}",int(state) if fresh else 0
+    while end<len(cells) and cells[end]==state:end+=1
+    def boundary(slot):
+        return int((midnight+timedelta(minutes=(slot-48)*30)).timestamp())
+    expiry=boundary(end)
+    if expiry<=stamp:return "unconfirmed",0,None
+    return f"{expiry}:{state}",int(state),expiry
+
+def report_interval(data,group):
+    epoch,scheduled,_=report_period(data,group)
+    return epoch,scheduled
 
 async def community(request):
     try:
@@ -261,20 +276,21 @@ async def community(request):
         if not limits.allow(("report",token),12,60):
             return reply({"error":"Too many requests"},429)
         reports=request.app["reports"]
-        epoch,scheduled=report_interval(data,group)
+        epoch,scheduled,expires=report_period(data,group)
         if state in ("on","off","clear"):
             limits=request.app["limits"]
             if not limits.allow(("report-write",request.get("client_ip","unknown")),30,300) or not limits.allow(("report-install",token),8,300):
                 return reply({"error":"Too many reports"},429)
-        if state=="read": result=reports.counts(region,group,epoch=epoch,token=token)
-        elif state=="clear": result=reports.clear(region,group,token,epoch=epoch)
-        elif state in ("on","off"): result=reports.record(region,group,token,state,epoch=epoch)
+        if state=="read": result=reports.counts(region,group,epoch=epoch,token=token,expires=expires)
+        elif state=="clear": result=reports.clear(region,group,token,epoch=epoch,expires=expires)
+        elif state in ("on","off"): result=reports.record(region,group,token,state,epoch=epoch,expires=expires)
         else: raise ValueError()
         result["scheduledState"]=scheduled
         on,off=result.get("on") or 0,result.get("off") or 0
         opposite=off if scheduled==1 else on if scheduled==2 else 0
         result["discrepancy"]=bool(result["trust"]=="high" and opposite>=5 and opposite/(on+off)>=0.8)
         result["epoch"]=epoch
+        result["periodExpiresAt"]=expires
         return reply(result)
     except (ValueError,TypeError,AttributeError):
         return reply({"error":"Invalid report"},400)
