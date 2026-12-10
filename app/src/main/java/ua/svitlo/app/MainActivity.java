@@ -30,8 +30,8 @@ public class MainActivity extends Activity {
  private final Runnable progressTimeout=()->{showRefreshProgress=false;updateMetadata();};
  private long lastAttempt=0,fetched=0; private ScrollView scroll; private LinearLayout root; private HorizontalScrollView placesScroll; private int placesOffset=0; private boolean revealPlace=false; private Snow snowOverlay;
  @Override public void onCreate(Bundle state){prefs=getSharedPreferences("lampa",MODE_PRIVATE);theme=new LampoTheme(this,prefs);if(light())setTheme(android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(state);if(getResources().getConfiguration().smallestScreenWidthDp<600)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);if(state!=null){tab=state.getInt("tab",0);addressDetail=state.getBoolean("addressDetail",false);}group=prefs.getString("group","");source=prefs.getString("source","");try{addresses=new JSONArray(prefs.getString("addresses","[]"));}catch(Exception ignored){} selected=prefs.getInt("selectedAddress",-1);for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null&&p.optBoolean("pinned",false)){selected=i;break;}}JSONObject initial=addresses.optJSONObject(selected);if(initial!=null)group=initial.optString("group","");else if(addresses.length()>0){selected=0;initial=addresses.optJSONObject(0);if(initial!=null)group=initial.optString("group","");}fetched=prefs.getLong("fetched",0);try{data=new JSONObject(prefs.getString("data","{}"));}catch(Exception ignored){}JSONObject e=addresses.optJSONObject(selected);region=e==null?"kyiv-region":e.optString("region","kyiv-region");if(!prefs.contains("data_kyiv-region")&&data!=null&&"kyiv-region".equals(data.optString("regionId"))){storeCache("kyiv-region",data,source,fetched);}loadCache(region);render();if(state==null)launchBulb();handler.post(()->{if(!isDestroyed()){Alerts.configure(this,true);refresh(false,false);refreshOverview(false);if(!handleWidget(getIntent()))handleShared(getIntent());}});}
- @Override public void onResume(){super.onResume();foreground=true;updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);ScheduleWidget.refresh(this);Alerts.status(this);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){prefs.edit().putLong("lastUpdateCheck",now).apply();Updates.check(this,executor,false);}}if(prefs!=null&&System.currentTimeMillis()-lastAttempt>Reliability.poll(this))refresh(false,false);}
- @Override public void onPause(){flushAddressPreferences();foreground=false;showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();handler.removeCallbacks(ticker);stopNetwork();super.onPause();}
+ @Override public void onResume(){super.onResume();foreground=true;startLocation150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);ScheduleWidget.refresh(this);Alerts.status(this);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){prefs.edit().putLong("lastUpdateCheck",now).apply();Updates.check(this,executor,false);}}if(prefs!=null&&System.currentTimeMillis()-lastAttempt>Reliability.poll(this))refresh(false,false);}
+ @Override public void onPause(){flushAddressPreferences();foreground=false;stopLocation150();showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();handler.removeCallbacks(ticker);stopNetwork();super.onPause();}
  @Override public void onDestroy(){handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
  private boolean light(){return theme.light();}
  private int accent(){return theme.accent();}
@@ -123,6 +123,87 @@ public class MainActivity extends Activity {
  private void chooseForAddress(String city,String street,String house){
   String id=lookupRegion;pick("Обери підчергу",city+", "+street+", "+house,knownGroups(id),true,g->{lookupRegion=id;final Dialog[] d=new Dialog[1];d[0]=sheet("Підтвердити адресу",city+", "+street+", "+house,l->{add(l,text("Підчерга "+g,22,AMBER,true),14);add(l,text("Обрано вручну, оператором не підтверджено.",13,DIM,false),8);add(l,sheetButton("Зберегти адресу",true,()->{d[0].dismiss();saveLocation(city+", "+street+", "+house,"GPV"+g,false,city,street,house,null);}),12);});});
  }
+ private static final int LOCATION_AUTO150=704;
+ private android.location.LocationListener autoListener150;
+ private android.location.LocationManager autoManager150;
+ private long locationEpoch150,lastGeoAttempt150;
+ private boolean geoBusy150,autoSelecting150,manualLocationOverride150;
+ private String locationStatus150="Геолокація (Beta) · очікуємо точне місце",lastGeoKey150="";
+ private TextView locationLabel150;
+ private android.location.Location lastGeoFix150;
+ private boolean locationPermission150(){return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+ private void locationMessage150(String s){locationStatus150="Геолокація (Beta) · "+s;if(locationLabel150!=null)setTextIfDifferent(locationLabel150,locationStatus150);}
+ private void locationSettings150(){
+  sheet("Автовибір за геолокацією","Експериментальна функція",l->{
+   add(l,text("Лише коли застосунок відкритий. Системний геокодер визначає адресу, а ЛампоСвіт порівнює її зі збереженими адресами на телефоні. Координати не зберігаються та не передаються до API ЛампоСвіт. Системний геокодер може використовувати інтернет.",14,DIM,false),8);
+   Toggle toggle=alertSwitch("Автоматично обирати графік",prefs.getBoolean("autoLocation150",false));
+   toggle.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("autoLocation150",on).apply();manualLocationOverride150=false;lastGeoKey150="";if(!on){stopLocation150();return;}if(locationPermission150())startLocation150();else requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_AUTO150);});add(l,toggle,10);
+   add(l,text("Потрібен точний збіг населеного пункту, вулиці, будинку та області. Якщо адреса невідома або є кілька підчерг, поточний графік не зміниться. Ручний вибір діє до зміни визначеної адреси.",13,DIM,false),8);
+   add(l,sheetButton("Знайти нову адресу",false,this::askLocation),8);
+  }).setOnDismissListener(d->render());
+ }
+ private void stopLocation150(){
+  locationEpoch150++;geoBusy150=false;lastGeoFix150=null;lastGeoAttempt150=0;
+  if(autoManager150!=null&&autoListener150!=null)try{autoManager150.removeUpdates(autoListener150);}catch(Exception ignored){}
+  autoListener150=null;autoManager150=null;
+ }
+ private void startLocation150(){
+  if(prefs==null||!foreground||!prefs.getBoolean("autoLocation150",false)||!locationPermission150()||autoListener150!=null)return;
+  autoManager150=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);if(autoManager150==null)return;
+  autoListener150=new android.location.LocationListener(){
+   @Override public void onLocationChanged(android.location.Location fix){autoGeocode150(fix);}
+   @Override public void onProviderEnabled(String provider){}
+   @Override public void onProviderDisabled(String provider){}
+   @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+  };
+  boolean started=false;
+  for(String provider:new String[]{android.location.LocationManager.GPS_PROVIDER,android.location.LocationManager.NETWORK_PROVIDER})try{
+   if(!autoManager150.isProviderEnabled(provider))continue;
+   autoManager150.requestLocationUpdates(provider,30000L,25f,autoListener150,Looper.getMainLooper());started=true;
+   android.location.Location cached=autoManager150.getLastKnownLocation(provider);if(cached!=null)autoGeocode150(cached);
+  }catch(Exception ignored){}
+  if(!started){stopLocation150();locationMessage150("служба геолокації недоступна");}
+ }
+ private void autoGeocode150(android.location.Location fix){
+  if(!foreground||!locationPermission150()||!prefs.getBoolean("autoLocation150",false)||geoBusy150||fix==null||!fix.hasAccuracy()||fix.getAccuracy()>35)return;
+  long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
+  if(age<0||age>90000000000L)return;
+  long now=SystemClock.elapsedRealtime();
+  if(lastGeoAttempt150>0&&now-lastGeoAttempt150<30000)return;
+  if(lastGeoFix150!=null&&lastGeoFix150.distanceTo(fix)<25&&now-lastGeoAttempt150<180000)return;
+  if(!android.location.Geocoder.isPresent()){locationMessage150("геокодер недоступний");return;}
+  lastGeoAttempt150=now;lastGeoFix150=new android.location.Location(fix);geoBusy150=true;long epoch=locationEpoch150;
+  android.location.Geocoder geocoder=new android.location.Geocoder(this,Locale.forLanguageTag("uk"));
+  java.util.function.Consumer<List<android.location.Address>> done=list->runOnUiThread(()->{
+   if(epoch!=locationEpoch150||isDestroyed()||!foreground)return;geoBusy150=false;
+   if(!prefs.getBoolean("autoLocation150",false)||!locationPermission150())return;
+   if(list==null||list.isEmpty()){locationMessage150("адресу не визначено");return;}
+   android.location.Address a=list.get(0);
+   String city=a.getLocality(),street=a.getThoroughfare(),house=a.getSubThoroughfare(),admin=a.getAdminArea();
+   if(!"UA".equalsIgnoreCase(a.getCountryCode())||!LocationMatch150.complete(admin,city,street,house)){locationMessage150("адресу будинку не підтверджено");return;}
+   String key=LocationMatch150.key(admin,city,street,house);
+   if(!lastGeoKey150.isEmpty()&&!lastGeoKey150.equals(key))manualLocationOverride150=false;
+   lastGeoKey150=key;
+   if(manualLocationOverride150){locationMessage150("обрано вручну");return;}
+   int match=-1;String identity="";
+   for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p==null||p.optBoolean("groupOnly",false))continue;
+    if(!LocationMatch150.matches(admin,city,street,house,p.optString("region"),p.optString("city"),p.optString("street"),p.optString("house")))continue;
+    String candidate=p.optString("region")+"|"+p.optString("group");
+    if(match>=0&&!identity.equals(candidate)){locationMessage150("кілька підчерг · обери вручну");return;}
+    match=i;identity=candidate;
+   }
+   if(match<0){locationMessage150("невідома адреса · додай її");return;}
+   locationMessage150("обрано "+placeName(addresses.optJSONObject(match)));
+   if(match!=selected||overview()){autoSelecting150=true;try{addressDetail=true;selectAddress(match);}finally{autoSelecting150=false;}}
+  });
+  handler.postDelayed(()->{if(epoch==locationEpoch150&&geoBusy150){locationEpoch150++;geoBusy150=false;locationMessage150("не вдалося визначити адресу");}},20000);
+  try{
+   if(Build.VERSION.SDK_INT>=33)geocoder.getFromLocation(fix.getLatitude(),fix.getLongitude(),1,new android.location.Geocoder.GeocodeListener(){
+    @Override public void onGeocode(List<android.location.Address> list){done.accept(list);}
+    @Override public void onError(String error){done.accept(Collections.emptyList());}
+   });else geocodeExecutor.execute(()->{try{done.accept(geocoder.getFromLocation(fix.getLatitude(),fix.getLongitude(),1));}catch(Exception e){done.accept(Collections.emptyList());}});
+  }catch(Exception e){done.accept(Collections.emptyList());}
+ }
  private static final int LOCATION_REQUEST=702;
  private void askLocation(){
   final Dialog[] d=new Dialog[1];d[0]=sheet("Визначити адресу","Лампо одноразово використовує місцезнаходження для підказки адреси. Системний геокодер може обробити координати. Лампо не зберігає координати.",l->{
@@ -131,7 +212,7 @@ public class MainActivity extends Activity {
   });
  }
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
-  super.onRequestPermissionsResult(request,permissions,results);if(request==703){Alerts.configure(this,true);Alerts.scan(this);render();return;}if(request!=LOCATION_REQUEST)return;
+  super.onRequestPermissionsResult(request,permissions,results);if(request==703){Alerts.configure(this,true);Alerts.scan(this);render();return;}if(request==LOCATION_AUTO150){if(locationPermission150()&&foreground)startLocation150();else if(!locationPermission150()){prefs.edit().putBoolean("autoLocation150",false).apply();Toast.makeText(this,"Для автовибору потрібна точна геолокація",Toast.LENGTH_SHORT).show();}return;}if(request!=LOCATION_REQUEST)return;
   if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)locateAddress();else regionPicker(id->addressForm(id,"","",""));
  }
  private Dialog locationDialog;
@@ -201,7 +282,7 @@ public class MainActivity extends Activity {
   if(!started)deadline[0].run();
  }
  private void persist(){prefs.edit().putString("addresses",addresses.toString()).putInt("selectedAddress",selected).putString("group",group).apply();Alerts.configure(this,false);Alerts.scan(this);ScheduleWidget.refresh(this);Alerts.status(this);}
- private void selectAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;selected=i;group=a.optString("group","");String next=a.optString("region","kyiv-region");boolean changed=!next.equals(region);if(changed){region=next;loadCache(region);lastAttempt=0;message="";}persist();render();if(changed||fetched==0)refresh(false,false);}
+ private void selectAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;if(!autoSelecting150)manualLocationOverride150=true;selected=i;group=a.optString("group","");String next=a.optString("region","kyiv-region");boolean changed=!next.equals(region);if(changed){region=next;loadCache(region);lastAttempt=0;message="";}persist();render();if(changed||fetched==0)refresh(false,false);}
  private class LeadPicker extends LinearLayout {
   Runnable changed=()->{};final TreeSet<Integer> chosen=new TreeSet<>();final ArrayList<TextView> chips=new ArrayList<>();final LinearLayout extra;
   LeadPicker(int[] initial){super(MainActivity.this);setOrientation(VERTICAL);for(int n:initial)chosen.add(n);
@@ -519,12 +600,13 @@ public class MainActivity extends Activity {
  private void finishRender(int old,boolean animated){final LinearLayout current=root;final ScrollView sc=scroll;Motion.wire(current);updateMetadata();current.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){android.view.ViewTreeObserver observer=current.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(this);if(root==current&&scroll==sc){sc.scrollTo(0,old);if(animated)Motion.enter(current,dp(5));}return true;}});}
  private void render(){
   if(prefs==null||isFinishing())return;boolean newShell=pageFrame==null;boolean tabChanged=renderedTab!=tab;boolean addressChanged=renderedAddress!=selected&&tab==0;if(tabChanged&&renderedTab>=0&&scroll!=null)tabOffsets[renderedTab]=scroll.getScrollY();int old=scroll==null?0:tabChanged?tabOffsets[tab]:scroll.getScrollY();if(placesScroll!=null)placesOffset=placesScroll.getScrollX();placesScroll=null;
-  sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
+  locationLabel150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
   if(newShell)createShell();applyGlassBackground();if(newShell||tabChanged||!navAppearance.equals(homeMode()+"|"+accent()))updateNav();renderedTab=tab;renderedAddress=selected;
   if(root!=null){android.transition.TransitionManager.endTransitions(root);root.animate().cancel();}scroll.removeAllViews();root=column();int side=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(720))/2);root.setPadding(side,dp(14),side,dp(26));scroll.addView(root,new FrameLayout.LayoutParams(-1,-2));syncSnow();
   boolean animatePage=!newShell&&(tabChanged||addressChanged||renderedOverview!=overview());renderedOverview=overview();
   LinearLayout header=row();LinearLayout brand=row();ImageView bulb=new ImageView(this);bulb.setImageResource(R.drawable.ic_brand_bulb);bulb.setScaleType(ImageView.ScaleType.FIT_CENTER);TextView word=text("Ламп",26,TEXT,true);brand.addView(word,new LinearLayout.LayoutParams(-2,-2));fixed(brand,bulb,22,29,0);bulb.setTranslationY(dp(5));brand.addView(text("Світ",26,AMBER,true),new LinearLayout.LayoutParams(-2,-2));brand.setContentDescription("ЛампоСвіт");brand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);weighted(header,brand,0);weatherChip150=null;if(tab==0&&selected>=0&&prefs.getBoolean("weather150",true))weatherHeader150(header);if(tab==0){if(overview()||group.isEmpty())headerAction(header,"plus","Додати адресу",this::addLocation);else{if(addresses.length()==1)headerAction(header,"plus","Додати адресу",this::addLocation);if(selected>=0)headerAction(header,"bell","Сповіщення",()->notificationSettings(selected));}}header.setMinimumHeight(dp(44));add(root,header,0);if(snowEnabled()){Garland garland=new Garland(this,theme);root.addView(garland,new LinearLayout.LayoutParams(-1,dp(27)));}
   if(tab==1){statistics();finishRender(old,animatePage);return;}if(tab==2){settingsPage();finishRender(old,animatePage);return;}if(tab==3){calendarPage();finishRender(old,animatePage);return;}
+   if(prefs.getBoolean("autoLocation150",false)){locationLabel150=text(locationStatus150,12,DIM,false);locationLabel150.setOnClickListener(v->locationSettings150());add(root,locationLabel150,5);}
    if(overview()){renderOverview();lastVisualKey=visualKey();finishRender(old,animatePage);return;}
   if(group.isEmpty()){
    LinearLayout empty=column();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(20),dp(28),dp(20),dp(28));empty.setBackground(shape(PANEL,22));centerAdd(empty,new Glyph(this,theme,"pin",DIM),60,60,0);TextView title=text("Додати адресу\nабо підчергу",25,TEXT,true);title.setGravity(Gravity.CENTER);centerAdd(empty,title,-1,-2,18);TextView hint=text("Обери, для кого показувати графік",14,DIM,false);hint.setGravity(Gravity.CENTER);centerAdd(empty,hint,-1,-2,10);TextView plus=action("+  Додати",this::addLocation);plus.setTextColor(BG);plus.setBackground(shape(AMBER,15));centerAdd(empty,plus,-1,-2,22);LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,0,1);ep.topMargin=dp(20);root.addView(empty,ep);lastVisualKey=visualKey();finishRender(old,animatePage);return;
@@ -581,7 +663,7 @@ public class MainActivity extends Activity {
  private LinearLayout groupSettings8(String title){add(root,text(title,11,DIM,true),15);LinearLayout card=panel();card.setPadding(dp(12),dp(2),dp(12),dp(2));add(root,card,6);return card;}
  private void settingsRow8(LinearLayout group,String name,Runnable run){if(group.getChildCount()>0){View line=new View(this);line.setBackgroundColor(surface(0xff34363b));group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}LinearLayout r=row();r.setMinimumHeight(dp(48));r.setPadding(dp(5),dp(10),dp(5),dp(10));weighted(r,text(name,14,TEXT,false),0);fixed(r,text("›",20,DIM,false),18,30,8);r.setOnClickListener(v->run.run());r.setContentDescription(name);add(group,r,0);}
  private void settingsPage(){add(root,text("Налаштування",25,TEXT,true),12);
-  LinearLayout tools=groupSettings8("ГРАФІКИ ТА АДРЕСИ");settingsRow8(tools,"Мої адреси",this::manageAddresses);settingsRow8(tools,"Статистика",()->{tab=1;render();});settingsRow8(tools,"Планування зі світлом",this::planning);settingsRow8(tools,"Порівняти графіки",this::compareSchedules);
+  LinearLayout tools=groupSettings8("ГРАФІКИ ТА АДРЕСИ");settingsRow8(tools,"Мої адреси",this::manageAddresses);settingsRow8(tools,"Автовибір за геолокацією (Beta)",this::locationSettings150);settingsRow8(tools,"Статистика",()->{tab=1;render();});settingsRow8(tools,"Планування зі світлом",this::planning);settingsRow8(tools,"Порівняти графіки",this::compareSchedules);
   LinearLayout notify=groupSettings8("СПОВІЩЕННЯ ТА ВІДЖЕТИ");settingsRow8(notify,"Віджети Android",this::widgetSettings);settingsRow8(notify,"Історія сповіщень",this::notificationHistory);
   Toggle ongoing=alertSwitch("Постійний статус у сповіщеннях",prefs.getBoolean("ongoing",false));ongoing.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("ongoing",on).apply();if(on&&Build.VERSION.SDK_INT>=33&&!Alerts.allowed(this))requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},703);Alerts.configure(this,true);Alerts.scan(this);});add(notify,ongoing,10);
   LinearLayout look=groupSettings8("ОФОРМЛЕННЯ");settingsRow8(look,"Тема оформлення",this::themePicker);settingsRow8(look,"Вигляд головного екрана",this::homeSettings);settingsRow8(look,"Колір акценту",this::accentPicker);settingsRow8(look,"Погода у шапці",this::weatherSettings150);
