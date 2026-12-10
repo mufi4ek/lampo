@@ -11,7 +11,8 @@ import android.widget.HorizontalScrollView;
 
 final class Motion {
  static boolean enabled(Context c){return ValueAnimator.areAnimatorsEnabled()&&!Reliability.saver(c)&&!Alerts.settings(c).getString("homeMode","compact").equals("simple");}
- static void enter(View v,float offset){v.animate().cancel();if(!enabled(v.getContext())){v.setAlpha(1);v.setTranslationY(0);return;}v.setAlpha(.86f);v.setTranslationY(offset);v.animate().alpha(1).translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.5f)).start();}
+ static android.view.animation.Interpolator navigationCurve(){return new android.view.animation.PathInterpolator(.22f,0f,.18f,1f);}
+ static void enter(View v,float offset){v.animate().cancel();if(!enabled(v.getContext())){v.setAlpha(1);v.setTranslationY(0);return;}v.setAlpha(.93f);v.setTranslationY(offset);v.animate().alpha(1).translationY(0).setDuration(240).setInterpolator(navigationCurve()).start();}
  static void refresh(View v){if(!enabled(v.getContext()))return;v.animate().cancel();v.setAlpha(.96f);v.animate().alpha(1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();}
  static void expand(ViewGroup root){if(!enabled(root.getContext())||!root.isLaidOut())return;TransitionSet t=new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER);t.addTransition(new ChangeBounds());t.addTransition(new Fade());t.setDuration(240);t.setInterpolator(new DecelerateInterpolator(1.5f));TransitionManager.beginDelayedTransition(root,t);}
  static void press(View v){
