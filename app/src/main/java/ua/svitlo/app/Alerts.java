@@ -61,7 +61,7 @@ final class Alerts {
   if(fresh){
    String state=w.state==Schedule.ON?"Світло є":w.state==Schedule.OFF?"Світла немає":w.state==Schedule.MAYBE?"Можливе відключення":"Немає даних";
    target=w.target(now);
-   body=target>0?state+" · до "+ScheduleWindow.time(w.end):state+" за графіком";
+   body=target>0?state+" · до "+ScheduleWindow.time(w.end)+" за графіком":state+" за графіком";
    if(w.state==Schedule.UNKNOWN)body="Немає даних для цієї підчерги";
    detail=state+(w.state!=Schedule.UNKNOWN?" · "+ScheduleWindow.range(w.start,w.end):"");
    if(target>0)detail+="\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock);
@@ -73,7 +73,7 @@ final class Alerts {
   PendingIntent open=PendingIntent.getActivity(c,STATUS_ID,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification publicNote=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт").setContentText("Відкрий застосунок для перегляду графіка").setVisibility(Notification.VISIBILITY_PUBLIC).build();
   Notification.Builder notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote);
-  if(target>clock){notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);long start=ScheduleWindow.boundary(now.toLocalDate(),w.start).toInstant().toEpochMilli();if(target>start){int progress=(int)Math.max(0,Math.min(100,100.0*(clock-start)/(target-start)));notification.setProgress(100,progress,false);}}else notification.setShowWhen(false);
+  if(target>clock){notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);long start=ScheduleWindow.boundary(now.toLocalDate(),w.start).toInstant().toEpochMilli();if(target>start&&settings(c).getBoolean("ongoingProgress108",false)){int progress=(int)Math.max(0,Math.min(100,100.0*(clock-start)/(target-start)));notification.setProgress(100,progress,false);}}else notification.setShowWhen(false);
   n.notify(STATUS_ID,notification.build());return nextRefresh>clock?nextRefresh:Long.MAX_VALUE;
  }
  static PendingIntent alarmIntent(Context c){return PendingIntent.getBroadcast(c,ALARM,new Intent(c,AlertReceiver.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
