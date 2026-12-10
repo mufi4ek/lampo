@@ -20,6 +20,11 @@ final class ScheduleWindow {
  boolean confirmedChange(){return definite(state)&&definite(next)&&end<96&&state!=next;}
  static String time(int i){return Schedule.time(i%48)+(i>=48?" завтра":"");}
  static String range(int a,int b){if(a>=48)return Schedule.time(a-48)+"–"+Schedule.time(b-48)+" завтра";return Schedule.time(a)+"–"+(b<48?Schedule.time(b):b==48?"24:00":Schedule.time(b-48)+" завтра");}
+ String statusText(){
+  if(state==Schedule.UNKNOWN)return "Немає даних для цієї підчерги";
+  String label=state==Schedule.OFF?"Без світла":state==Schedule.ON?"Світло є":"Можливе відключення";
+  return label+" · "+range(start,end);
+ }
  static ZonedDateTime boundary(LocalDate day,int i){return day.plusDays(i/48).atStartOfDay().plusMinutes((i%48)*30L).atZone(Schedule.ZONE);}
  long target(ZonedDateTime now){
   if(!confirmedChange())return 0;

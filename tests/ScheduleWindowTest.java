@@ -22,6 +22,12 @@ final class ScheduleWindowTest {
   check(ScheduleWindow.range(43,96).equals("21:30–24:00 завтра"));
   check(ScheduleWindow.range(52,61).equals("02:00–06:30 завтра"));
   check(ScheduleWindow.range(43,52).equals("21:30–02:00 завтра"));
+  int[] evening=new int[48];Arrays.fill(evening,Schedule.ON);Arrays.fill(evening,34,48,Schedule.OFF);
+  w=new ScheduleWindow(evening,empty,35);check(w.statusText().equals("Без світла · 17:00–24:00"));check(w.target(now)==0);
+  int[] following=new int[48];Arrays.fill(following,0,4,Schedule.OFF);Arrays.fill(following,4,48,Schedule.ON);
+  w=new ScheduleWindow(evening,following,35);check(w.statusText().equals("Без світла · 17:00–02:00 завтра"));
+  w=new ScheduleWindow(evening,empty,25);check(w.statusText().equals("Світло є · 00:00–17:00"));
+  w=new ScheduleWindow(empty,empty,25);check(w.statusText().equals("Немає даних для цієї підчерги"));
   System.out.println("Schedule window: "+assertions+" assertions passed");
  }
 }

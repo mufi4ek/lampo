@@ -61,9 +61,8 @@ final class Alerts {
   if(fresh){
    String state=w.state==Schedule.ON?"Світло є":w.state==Schedule.OFF?"Світла немає":w.state==Schedule.MAYBE?"Можливе відключення":"Немає даних";
    target=w.target(now);
-   body=target>0?state+" · до "+ScheduleWindow.time(w.end)+" за графіком":state+" за графіком";
-   if(w.state==Schedule.UNKNOWN)body="Немає даних для цієї підчерги";
-   detail=state+(w.state!=Schedule.UNKNOWN?" · "+ScheduleWindow.range(w.start,w.end):"");
+   body=w.statusText();
+   detail=body;
    if(target>0)detail+="\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock);
    detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":(w.next==Schedule.ON?"Далі світло є":w.next==Schedule.OFF?"Далі без світла":"Далі можливе відключення")+" · "+ScheduleWindow.range(w.end,w.nextEnd));
    detail+="\nЗа графіком · "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));
