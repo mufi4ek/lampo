@@ -31,3 +31,20 @@ class SettlementTests(unittest.TestCase):
      "4\t43\tru\tКиев\t1\t\t\t\t\t",
      "5\t42\tuk\tІнша назва\t\t\t\t\t\t"]))
    self.assertEqual(ukrainian_names(archive,{42,43}),{42:"Обухів"})
+
+ def test_exact_region_and_ambiguity(self):
+  with tempfile.TemporaryDirectory() as folder:
+   path=Path(folder)/"catalog.db"
+   with sqlite3.connect(path) as db:
+    db.executescript("CREATE TABLE places(id INTEGER PRIMARY KEY,name TEXT,area TEXT,district TEXT,lat REAL,lon REAL,pop INTEGER);CREATE TABLE names(name TEXT,id INTEGER);")
+    db.executemany("INSERT INTO places VALUES(?,?,?,?,?,?,?)",[(1,"Тестове","Київська область","1",50,30,100),(2,"Тестове","Одеська область","2",46,30,100),(3,"","Київська область","3",50,31,100)])
+    db.executemany("INSERT INTO names VALUES(?,?)",[(norm("Тестове"),1),(norm("Тестове"),2),(norm("Інше"),3)])
+   c=Settlements(path)
+   self.assertEqual(c.resolve("Тестове","Київська область")["id"],"gn-1")
+   self.assertIsNone(c.resolve("Тестове",""))
+   self.assertIsNone(c.resolve("Інше","Київська область"))
+   self.assertEqual(c.coverage(),{"total":3,"ukrainian":2})
+   with sqlite3.connect(path) as db:
+    db.execute("INSERT INTO places VALUES(4,'Тестове','Київська область','4',50,32,100)")
+    db.execute("INSERT INTO names VALUES(?,4)",(norm("Тестове"),))
+   self.assertIsNone(c.resolve("Тестове","Київська область"))

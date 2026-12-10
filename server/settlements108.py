@@ -97,6 +97,19 @@ class Settlements:
         with connect(self.path) as db:
             rows=db.execute("SELECT p.id,p.name,p.area,p.district,p.lat,p.lon,MAX(n.name=?) AS exact FROM names n JOIN places p ON p.id=n.id WHERE p.name<>'' AND n.name>=? AND n.name<? GROUP BY p.id ORDER BY exact DESC,p.pop DESC,p.name LIMIT 40",(q,q,q+"\U0010ffff")).fetchall()
         return [dict(id="gn-"+str(i),name=n,area=a,district=d,lat=lat,lon=lon,exact=bool(e)) for i,n,a,d,lat,lon,e in rows]
+    def resolve(self,query,area):
+        q=norm(query);region=norm(area)
+        if not 2<=len(q)<=100 or not region:return None
+        with connect(self.path) as db:
+            rows=db.execute("SELECT DISTINCT p.id,p.name,p.area FROM names n JOIN places p ON p.id=n.id WHERE n.name=? AND p.name<>''",(q,)).fetchall()
+        matches=[(i,n,a) for i,n,a in rows if norm(a)==region]
+        if len(matches)!=1:return None
+        i,n,a=matches[0]
+        return dict(id="gn-"+str(i),name=n,area=a)
+    def coverage(self):
+        with connect(self.path) as db:
+            total,localized=db.execute("SELECT count(*),sum(name<>'') FROM places").fetchone()
+        return {"total":total,"ukrainian":localized or 0}
     def get(self,ident):
         if not re.fullmatch(r"gn-[0-9]{1,12}",ident):return None
         with connect(self.path) as db:

@@ -103,24 +103,32 @@ public class MainActivity extends Activity {
  }
  private void resolveEnteredAddress(String id,String city,String street,String house){
   lookupRegion=id;String base=LAMPO_API;
-  if(base.isEmpty()||id.equals("kyiv-region")){addressFallback(id,city,street,house,"Автоматичний довідник цього оператора наразі недоступний.");return;}
+  if(base.isEmpty()){addressFallback(id,city,street,house,"Автоматичний довідник цього оператора наразі недоступний.");return;}
   Dialog progress=sheet("Пошук підчерги",city+", "+street+", "+house,l->{ProgressBar p=new ProgressBar(this);centerAdd(l,p,38,38,16);});
-  addressExecutor.execute(()->{List<String> found=new ArrayList<>();try{
-   JSONArray path=new JSONArray();String[] values={city,street,house};
-   for(int step=0;step<3;step++){String url=base+"/address?region="+id+"&path="+encodeSafe(path.toString())+"&q="+encodeSafe(values[step]);JSONObject res=new JSONObject(download(url,256*1024));
-    if(res.has("error"))throw new IOException("Directory unavailable");JSONArray options=res.optJSONArray("options");if(options==null)throw new IOException("Unexpected directory");String match=null;
-    for(int i=0;i<options.length();i++){JSONObject o=options.optJSONObject(i);if(o==null)continue;if(o.optString("label").trim().equalsIgnoreCase(values[step])){if(match!=null)throw new IOException("Ambiguous address");match=o.optString("id");}}
+  addressExecutor.execute(()->{List<String> found=new ArrayList<>();JSONArray path=new JSONArray();boolean complete=false;try{
+   for(int step=0;step<7;step++){
+    String url=base+"/address?region="+id+"&path="+encodeSafe(path.toString());JSONObject meta=new JSONObject(download(url,256*1024));
+    if(meta.has("error"))throw new IOException("Directory unavailable");
+    if(meta.has("groups")){for(String g:arrayStrings(meta.optJSONArray("groups"))){String value=g.startsWith("GPV")?g:"GPV"+g;if(value.matches("GPV[0-9]+(?:\\.[0-9]+)?")&&!found.contains(value))found.add(value);}complete=true;break;}
+    String prompt=meta.optString("prompt").toLowerCase(Locale.ROOT),query="";
+    if(meta.optBoolean("house")||prompt.contains("будин"))query=house;
+    else if(prompt.contains("вулиц"))query=street;
+    else if(prompt.contains("населен")||prompt.contains("місто")||prompt.contains("село"))query=city;
+    else throw new IOException("Operator requires explicit district selection");
+    JSONObject res=new JSONObject(download(url+"&q="+encodeSafe(query),256*1024));JSONArray options=res.optJSONArray("options");if(options==null)throw new IOException("Unexpected directory");String match=null;
+    for(int i=0;i<options.length();i++){JSONObject o=options.optJSONObject(i);if(o==null)continue;String label=o.optString("label").trim();boolean exact=meta.optBoolean("house")||query.equals(house)?label.equalsIgnoreCase(query):AddressSearch.normalize(label).equals(AddressSearch.normalize(query));if(exact){if(match!=null&&!match.equals(o.optString("id")))throw new IOException("Ambiguous address");match=o.optString("id");}}
     if(match==null||match.isEmpty())throw new IOException("No exact match");path.put(match);
    }
-   JSONObject res=new JSONObject(download(base+"/address?region="+id+"&path="+encodeSafe(path.toString()),256*1024));for(String g:arrayStrings(res.optJSONArray("groups"))){String value=g.startsWith("GPV")?g:"GPV"+g;if(value.matches("GPV[0-9]+(?:\\.[0-9]+)?")&&!found.contains(value))found.add(value);}
   }catch(Exception ignored){}
-  runOnUiThread(()->{if(isDestroyed()||!progress.isShowing())return;progress.dismiss();if(found.isEmpty()){addressFallback(id,city,street,house,"Довідник не підтвердив підчергу цієї адреси.");return;}String label=city+", "+street+", "+house;lookupRegion=id;if(found.size()==1)confirmLocation(label,found.get(0),city,street,house,null);else pick("Обери свою підчергу",label,found,false,g->confirmLocation(label,g,city,street,house,null));});
+  final JSONArray confirmed=complete?path:null;runOnUiThread(()->{if(isDestroyed()||!progress.isShowing())return;progress.dismiss();lookupRegion=id;if(confirmed==null||found.isEmpty()){addressFallback(id,city,street,house,"Довідник не підтвердив підчергу цієї адреси. Можна обрати потрібну дільницю в довіднику оператора.");return;}String label=city+", "+street+", "+house;pendingLookupPath=confirmed;if(found.size()==1)confirmLocation(label,found.get(0),city,street,house,null);else pick("Обери свою підчергу",label,found,false,g->confirmLocation(label,g,city,street,house,null));});
   });
  }
+
  private void addressFallback(String id,String city,String street,String house,String detail){
   final Dialog[] d=new Dialog[1];d[0]=sheet("Підчергу не підтверджено",detail,l->{
    add(l,text(city+", "+street+", "+house,16,TEXT,true),12);
-   add(l,sheetButton("Вказати підчергу вручну",true,()->{d[0].dismiss();lookupRegion=id;chooseForAddress(city,street,house);}),12);
+   add(l,sheetButton("Відкрити довідник оператора",true,()->{d[0].dismiss();lookupRegion=id;addAddress();}),12);
+   add(l,sheetButton("Вказати підчергу вручну",false,()->{d[0].dismiss();lookupRegion=id;chooseForAddress(city,street,house);}),8);
    add(l,sheetButton("Перевірити на сайті оператора",false,()->openLink(site(id))),8);
    add(l,sheetButton("Виправити адресу",false,()->{d[0].dismiss();addressForm(id,city,street,house);}),8);
   });
@@ -272,12 +280,12 @@ public class MainActivity extends Activity {
   ref[0].setOnDismissListener(v->{stop.run();if(deadline[0]!=null)handler.removeCallbacks(deadline[0]);if(locationDialog==ref[0])locationDialog=null;});
   java.util.function.Consumer<List<android.location.Address>> received=list->runOnUiThread(()->{
    if(isDestroyed()||!ref[0].isShowing())return;
-   String city="",street="",admin="";
-   if(list!=null&&!list.isEmpty()){android.location.Address addr=list.get(0);if(addr.getCountryCode()==null||"UA".equalsIgnoreCase(addr.getCountryCode())){city=addr.getLocality();if(city==null)city=addr.getSubAdminArea();street=addr.getThoroughfare();admin=addr.getAdminArea();}}
-   final String c=city==null?"":city,st=street==null?"":street,area=admin==null?"":admin;
+   String city="",street="",admin="",house="";
+   if(list!=null&&!list.isEmpty()){android.location.Address addr=list.get(0);if(addr.getCountryCode()==null||"UA".equalsIgnoreCase(addr.getCountryCode())){city=addr.getLocality();if(city==null)city=addr.getSubAdminArea();street=addr.getThoroughfare();admin=addr.getAdminArea();house=addr.getSubThoroughfare();}}
+   final String c=city==null?"":city,st=street==null?"":street,area=admin==null?"":admin,h=house==null?"":house;
    ref[0].dismiss();String match=null;
    for(int i=0;i<REGION_NAMES.length;i++)if(REGION_NAMES[i].equalsIgnoreCase(area)){match=REGION_IDS[i];break;}
-   if(match!=null)addressForm(match,c,st,"");else regionPicker(id->addressForm(id,c,st,""));
+   if(match!=null)addressForm(match,c,st,h);else regionPicker(id->addressForm(id,c,st,h));
   });
   java.util.function.Consumer<android.location.Location> resolve=loc->{
    if(loc==null||geocoding[0]||!ref[0].isShowing())return;
@@ -962,7 +970,33 @@ public class MainActivity extends Activity {
  private final String[] cityNames150={"Київ","Біла Церква","Харків","Одеса","Дніпро","Львів","Запоріжжя","Вінниця","Житомир","Рівне","Луцьк","Тернопіль","Хмельницький","Івано-Франківськ","Ужгород","Чернівці","Чернігів","Суми","Полтава","Черкаси","Кропивницький","Миколаїв","Херсон","Донецьк","Луганськ","Сімферополь","Севастополь","Кременчук","Кривий Ріг","Бровари","Бориспіль","Ірпінь","Буча"};
  private final String[] cityIds150={"kyiv","bila-tserkva","kharkiv","odesa","dnipro","lviv","zaporizhzhia","vinnytsia","zhytomyr","rivne","lutsk","ternopil","khmelnytskyi","ivano-frankivsk","uzhhorod","chernivtsi","chernihiv","sumy","poltava","cherkasy","kropyvnytskyi","mykolaiv","kherson","donetsk","luhansk","simferopol","sevastopol","kremenchuk","kryvyi-rih","brovary","boryspil","irpin","bucha"};
  private String weatherPreference150(){JSONObject e=addresses.optJSONObject(selected);return e==null?"": "weatherCity150_"+Alerts.hash(Alerts.key(e));}
- private String weatherCity150(){JSONObject e=addresses.optJSONObject(selected);if(e==null)return "";String explicit=prefs.getString(weatherPreference150(),"");if(Arrays.asList(cityIds150).contains(explicit)||explicit.matches("gn-[0-9]{1,12}"))return explicit;String rawName=e.optString("city").trim();if(rawName.isEmpty()&&!e.optBoolean("groupOnly",false)){String raw=e.optString("address");if(raw.contains(","))rawName=raw.substring(0,raw.indexOf(",")).trim();}String name=rawName.replaceFirst("(?iu)^м\\.\\s*","");for(int i=0;i<cityNames150.length;i++)if(cityNames150[i].equalsIgnoreCase(name))return cityIds150[i];return "";}
+ private final Set<String> autoWeatherPending115=new HashSet<>();
+ private final Map<String,Long> autoWeatherAttempt115=new HashMap<>();
+ private String settlementName115(JSONObject e){
+  if(e==null||e.optBoolean("groupOnly",false))return "";
+  String name=e.optString("city").trim();if(name.isEmpty()){String raw=e.optString("address");if(raw.contains(","))name=raw.substring(0,raw.indexOf(",")).trim();}
+  return name.replaceFirst("(?iu)^м\\.\\s*","");
+ }
+ private String settlementArea115(JSONObject e){
+  if(e==null)return "";String id=e.optString("region");if(!Arrays.asList(REGION_IDS).contains(id))return "";
+  return regionName(id).replaceFirst("\\s*\\(.*\\)$","");
+ }
+ private String weatherCity150(){
+  JSONObject e=addresses.optJSONObject(selected);if(e==null)return "";String key=weatherPreference150(),explicit=prefs.getString(key,"");
+  if(Arrays.asList(cityIds150).contains(explicit)||explicit.matches("gn-[0-9]{1,12}"))return explicit;
+  String name=settlementName115(e),area=settlementArea115(e);if(name.isEmpty()||area.isEmpty())return "";
+  return prefs.getString(key+"_auto115_"+Alerts.hash(name+"|"+area),"");
+ }
+ private void autoWeather115(){
+  JSONObject e=addresses.optJSONObject(selected);if(e==null||!weatherCity150().isEmpty())return;String name=settlementName115(e),area=settlementArea115(e),key=weatherPreference150();
+  if(name.length()<2||area.isEmpty()||key.isEmpty())return;String identity=key+"_auto115_"+Alerts.hash(name+"|"+area);long now=SystemClock.elapsedRealtime();
+  if(autoWeatherPending115.contains(identity)||autoWeatherAttempt115.containsKey(identity)&&now-autoWeatherAttempt115.get(identity)<300000L)return;
+  autoWeatherPending115.add(identity);autoWeatherAttempt115.put(identity,now);
+  weatherWorker150.execute(()->{JSONObject place=null;try{JSONObject response=new JSONObject(download(LAMPO_API+"/weather/resolve?q="+encodeSafe(name)+"&area="+encodeSafe(area),32768));place=response.optJSONObject("place");}catch(Exception ignored){}
+   final JSONObject result=place;runOnUiThread(()->{autoWeatherPending115.remove(identity);if(isDestroyed())return;if(result!=null&&result.optString("id").matches("gn-[0-9]{1,12}")){String id=result.optString("id");prefs.edit().putString(identity,id).putString("weatherName108_"+id,result.optString("name")).apply();}if(weatherPreference150().equals(key)&&tab==0)updateWeather150();});
+  });
+ }
+
  private String weatherName150(String id){int i=Arrays.asList(cityIds150).indexOf(id);return i<0?prefs.getString("weatherName108_"+id,"Населений пункт"):cityNames150[i];}
  private JSONObject weatherData150(String id){if(id.isEmpty())return null;JSONObject cached=weatherCache150.get(id);if(cached==null)try{cached=new JSONObject(prefs.getString("weatherData150_"+id,""));weatherCache150.put(id,cached);}catch(Exception ignored){}return cached;}
  private String symbol150(String s){return s.contains("thunder")?"ϟ":s.contains("snow")?"❄":s.contains("rain")||s.contains("sleet")?"☂":s.contains("clearsky")?"☀":s.contains("partlycloudy")||s.contains("fair")?"⛅":"☁";}
@@ -971,7 +1005,7 @@ public class MainActivity extends Activity {
  private boolean weatherStale150(JSONObject j){return j==null||j.optBoolean("stale")||System.currentTimeMillis()/1000-j.optLong("checked",0)>3600;}
  private void weatherHeader150(LinearLayout header){weatherChip150=text("☁ —",13,DIM,true);weatherChip150.setGravity(Gravity.CENTER);weatherChip150.setSingleLine(true);weatherChip150.setContentDescription("Погода");weatherChip150.setOnClickListener(v->weatherDetails150());weatherChip150.setMinHeight(dp(44));weatherChip150.setPadding(dp(2),0,dp(2),0);header.addView(weatherChip150,new LinearLayout.LayoutParams(-2,dp(44)));updateWeather150();}
  private void updateWeather150(){
-  if(tab!=0||weatherChip150==null&&sunText150==null)return;String city=weatherCity150();if(!city.isEmpty())requestWeather150(city,false,null);
+  if(tab!=0||weatherChip150==null&&sunText150==null)return;String city=weatherCity150();if(!city.isEmpty())requestWeather150(city,false,null);else autoWeather115();
   JSONObject j=weatherData150(city),current=j==null?null:j.optJSONObject("current");boolean stale=weatherStale150(j);
   if(weatherChip150!=null){String value=city.isEmpty()?"☁ —":current==null?(weatherPending150.contains(city)?"☁ …":"☁ —"):symbol150(current.optString("symbol"))+" "+temp150(current,"temp");setTextIfDifferent(weatherChip150,value);weatherChip150.setTextColor(fg(stale?DIM:TEXT));weatherChip150.setContentDescription("Погода "+weatherName150(city)+(stale?", не оновлено":"")+(current==null?"":", "+temp150(current,"temp")));}
   updateSun150(j);
@@ -1004,7 +1038,7 @@ public class MainActivity extends Activity {
      for(int i=0;i<places.length();i++){JSONObject p=places.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name"),area=p.optString("area");if(!id.matches("gn-[0-9]{1,12}"))continue;LinearLayout item=column();item.setPadding(dp(10),dp(8),dp(10),dp(8));item.setMinimumHeight(dp(48));item.setBackground(shape(PANEL,12));add(item,text(name,15,TEXT,true),0);add(item,text(area+" · "+String.format(Locale.ROOT,"%.2f°, %.2f°",p.optDouble("lat"),p.optDouble("lon")),11,DIM,false),3);item.setOnClickListener(v->{prefs.edit().putString(key,id).putString("weatherName108_"+id,name).apply();d[0].dismiss();render();weatherDetails150();});add(results,item,4);}Motion.wire(results);Motion.enter(results,dp(4));
     });});
    };add(l,sheetButton("Знайти",true,search),4);
-   add(l,sheetButton("Автоматично за адресою",false,()->{prefs.edit().remove(key).apply();d[0].dismiss();render();}),5);
+   add(l,sheetButton("Автоматично за адресою",false,()->{prefs.edit().remove(key).apply();autoWeatherAttempt115.clear();d[0].dismiss();render();}),5);
    add(l,sheetButton("Популярні міста",false,()->{List<String> names=Arrays.asList(cityNames150);pick("Міста","Швидкий вибір",names,true,name->{prefs.edit().putString(key,cityIds150[names.indexOf(name)]).apply();d[0].dismiss();render();weatherDetails150();});}),4);
    JSONObject entry=addresses.optJSONObject(selected);if(entry!=null){String name=entry.optString("city");if(name.isEmpty()&&!entry.optBoolean("groupOnly",false)){String raw=entry.optString("address");if(raw.contains(","))name=raw.substring(0,raw.indexOf(","));}field.setText(name);}
   });
@@ -1035,7 +1069,7 @@ public class MainActivity extends Activity {
    if(days!=null&&Double.isFinite(min)&&Double.isFinite(max)){LinearLayout week=column();week.setPadding(dp(8),dp(5),dp(8),dp(5));week.setBackground(shape(0xff292b32,14));
     for(int i=0;i<days.length();i++){JSONObject item=days.optJSONObject(i);if(item==null)continue;LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setMinimumHeight(dp(42));TextView label=text(weatherDay108(item.optString("date")),12,TEXT,true);label.setSingleLine(true);fixed(line,label,82,30,0);TextView sym=text(symbol150(item.optString("symbol")),17,TEXT,false);sym.setGravity(Gravity.CENTER);fixed(line,sym,27,32,1);TextView low=text(temp150(item,"low"),12,DIM,false);low.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,low,32,30,1);View range=weatherRange108(item.optDouble("low"),item.optDouble("high"),min,max);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(18),1);rp.leftMargin=dp(5);rp.rightMargin=dp(5);line.addView(range,rp);TextView high=text(temp150(item,"high"),12,TEXT,true);high.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,high,32,30,0);line.setContentDescription(weatherDay108(item.optString("date"))+", "+condition150(item.optString("symbol"))+", "+temp150(item,"low")+" – "+temp150(item,"high"));add(week,line,0);}add(result,week,5);
    }else add(result,text("Денні дані недоступні",12,DIM,false),5);
-   String sun=sunLabel150(j);if(!sun.isEmpty())add(result,text(sun,13,AMBER,true),10);long checked=j.optLong("checked",0);add(result,text((weatherPending150.contains(city)?"Оновлення… · ":weatherFailed113.contains(city)?"Не вдалося оновити · ":weatherStale150(j)?"Збережені дані · ":"Оновлено · ")+(checked>0?Instant.ofEpochSecond(checked).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")):"—"),11,DIM,false),8);add(result,text("MET Norway · CC BY 4.0. Мінімум і максимум за доступними прогнозними відліками.",11,DIM,false),5);Motion.wire(result);Motion.enter(result,dp(4));
+   String sun=sunLabel150(j);if(!sun.isEmpty())add(result,text(sun,13,AMBER,true),10);long checked=j.optLong("checked",0);add(result,text((weatherPending150.contains(city)?"Оновлення… · ":weatherFailed113.contains(city)?"Не вдалося оновити · ":weatherStale150(j)?"Збережені дані · ":"Оновлено · ")+(checked>0?Instant.ofEpochSecond(checked).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")):"—"),11,DIM,false),8);add(result,text("MET Norway · CC BY 4.0. Мінімум і максимум за доступними прогнозними відліками.",11,DIM,false),5);add(result,action("Офіційні попередження УкрГМЦ ↗",()->openLink("https://www.meteo.gov.ua/ua/Meteorolohichni-poperedzhennya")),5);Motion.wire(result);Motion.enter(result,dp(4));
   };requestWeather150(city,weatherData150(city)==null||weatherStale150(weatherData150(city)),complete);draw[0].run();
  });}
 

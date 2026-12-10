@@ -79,6 +79,11 @@ class Weather:
         try:rows=await asyncio.to_thread(self.catalog.search,request.query.get("q",""))
         except Exception:return web.json_response({"error":"Settlement catalog unavailable"},status=503)
         return web.json_response({"places":rows,"source":"GeoNames · CC BY 4.0"})
+    async def resolve(self,request):
+        if self.catalog is None or not self.catalog.path.is_file():return web.json_response({"error":"Settlement catalog unavailable"},status=503)
+        try:place=await asyncio.to_thread(self.catalog.resolve,request.query.get("q",""),request.query.get("area",""))
+        except Exception:return web.json_response({"error":"Settlement catalog unavailable"},status=503)
+        return web.json_response({"place":place})
     async def get_json(self,session,path,params,old=None):
         headers={"User-Agent":UA,"Accept":"application/json"}
         if old and old.get("modified"):headers["If-Modified-Since"]=old["modified"]

@@ -44,3 +44,5 @@ rm -r "$T"
 The app searches settlements by name; an explicit selection is needed when names are ambiguous. MET Norway uses rounded settlement coordinates from the catalog, not home addresses. No restart necessary after atomic import. Verify actual catalog count and weather endpoint with an authorized app.
 
 Ukrainian labels use explicit current `uk` alternate names only; other-language aliases remain searchable. Missing Ukrainian names are excluded from search, not guessed. The importer reports localized coverage. Reimport an existing catalog after upgrading.
+
+Build 115: `/health` reports total and Ukrainian-labeled settlement counts. `/weather/resolve` accepts exact settlement name and oblast and returns a unique match or null. No guessed weather location.

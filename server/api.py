@@ -131,7 +131,9 @@ async def catalog(request):
     return reply({"regions":rows})
 
 async def health(request):
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.1","cached":sum(read(r) is not None for r in OPS),
+    try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
+    except Exception:coverage=None
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.1","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
@@ -179,7 +181,7 @@ async def address(request):
                 resolved=await asyncio.wait_for(lookup.resolve(http,path),45)
             return reply({"groups":list(resolved.groups),"reason":resolved.reason})
         step=lookup.steps[len(path)]
-        result={"prompt":step.prompt,"example":step.example,"browse":step.browse,"inLabel":step.in_label}
+        result={"prompt":step.prompt,"example":step.example,"browse":step.browse,"inLabel":step.in_label,"house":getattr(step,"house",False)}
         if query is not None:
             if not step.browse and len(query.strip())<lookup.min_query:
                 return reply({"error":f"Введи щонайменше {lookup.min_query} символи"})
@@ -460,6 +462,7 @@ def create_app():
     app.router.add_get("/catalog",catalog)
     app["weather150"]=Weather(Settlements(CACHE/"settlements.sqlite3"))
     app.router.add_get("/weather/search",app["weather150"].search)
+    app.router.add_get("/weather/resolve",app["weather150"].resolve)
     app.router.add_get("/weather/{city:[a-z-]+|gn-[0-9]+}",app["weather150"].get)
     app.router.add_get("/address",address)
     app.router.add_get("/{region:[a-z0-9-]+}.json",schedule)
