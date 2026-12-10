@@ -108,6 +108,15 @@ class Weather:
         self.sun_cache.move_to_end(key)
         while len(self.sun_cache)>256:self.sun_cache.popitem(last=False)
         return events
+    async def sun_days(self,session,city,now,lat,lon,timeout=4):
+        tasks=[asyncio.create_task(self.sun(session,city,day,lat,lon)) for day in (now.date(),now.date()+timedelta(days=1))]
+        try:
+            done,pending=await asyncio.wait(tasks,timeout=timeout)
+            return [task.result() for task in tasks if task in done and not task.cancelled() and task.exception() is None]
+        finally:
+            for task in tasks:
+                if not task.done():task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
     async def get(self,request):
         city=request.match_info["city"]
         place=CITIES.get(city)
@@ -128,8 +137,5 @@ class Weather:
             while len(self.cache)>64:self.cache.popitem(last=False)
             try:data=normalize(record["raw"],now)
             except ValueError:return web.json_response({"error":"Weather unavailable"},status=503)
-            sun=[]
-            for date in (now.date(),now.date()+timedelta(days=1)):
-                try:sun.append(await self.sun(request.app["session"],city,date,lat,lon))
-                except Exception:pass
+            sun=await self.sun_days(request.app["session"],city,now,lat,lon)
             return web.json_response(dict(data,city=city,name=name,checked=record["checked"],stale=time.time()>record["expiry"],sun=sun,source="MET Norway",license="CC BY 4.0"))

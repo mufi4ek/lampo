@@ -1,6 +1,7 @@
 import unittest
 from datetime import datetime, timedelta
-from weather150 import normalize, ZONE
+from weather150 import normalize, ZONE, Weather
+import asyncio
 class WeatherTests(unittest.TestCase):
  def test_normalized(self):
   now=datetime(2026,12,10,10,tzinfo=ZONE)
@@ -12,3 +13,17 @@ class WeatherTests(unittest.TestCase):
   self.assertLess(result["current"]["feels"],1)
  def test_missing(self):
   with self.assertRaises(ValueError):normalize({},datetime.now(ZONE))
+
+class WeatherLatencyTests(unittest.IsolatedAsyncioTestCase):
+ async def test_slow_sun_does_not_block_forecast(self):
+  weather=Weather()
+  now=datetime(2026,12,10,10,tzinfo=ZONE)
+  cancelled=asyncio.Event()
+  async def sun(session,city,day,lat,lon):
+   if day==now.date():return {"sunrise":"today"}
+   try:await asyncio.Event().wait()
+   finally:cancelled.set()
+  weather.sun=sun
+  result=await weather.sun_days(None,"test",now,50,30,timeout=.05)
+  self.assertEqual(result,[{"sunrise":"today"}])
+  self.assertTrue(cancelled.is_set())
