@@ -22,6 +22,7 @@ from shares import Shares
 from weather150 import Weather
 from settlements108 import Settlements
 from address115 import resolve_exact
+from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
 import time
 
@@ -200,6 +201,26 @@ async def address(request):
     except Exception as exc:
         LOG.info("Address source %s unavailable (%s)",op.id,type(exc).__name__)
         return reply({"error":"Довідник оператора тимчасово недоступний."})
+
+async def address_vote(request):
+    try:
+        body=await request.json()
+        if not isinstance(body,dict):raise ValueError()
+        region=body.get("region")
+        if not isinstance(region,str) or region not in OPS or region in ("crimea","sevastopol"):raise ValueError()
+        votes=request.app["address_votes"]
+        key=votes.key(region,*[body.get(k,"") for k in ("city","street","house")])
+        action=body.get("action","read");group=body.get("group","")
+        if not isinstance(action,str) or not isinstance(group,str):raise ValueError()
+        identity=request.get("device_identity")
+        limits=request.app["limits"]
+        if not limits.allow(("address-vote-read",request.get("client_ip","unknown")),30,300):return reply({"error":"Too many requests"},429)
+        if action!="read":
+            if not identity:return reply({"error":"Для голосування потрібен індивідуальний токен пристрою"},403)
+            if not limits.allow(("address-vote-write",identity),10,3600) or not limits.allow(("address-vote-ip",request.get("client_ip","unknown")),30,3600):return reply({"error":"Too many votes"},429)
+            if action=="vote" and not valid_group(region,group):raise ValueError()
+        return reply(await asyncio.to_thread(votes.query,key,identity,action,group))
+    except (ValueError,TypeError):return reply({"error":"Некоректна адреса або підчерга"},400)
 
 async def address_resolve(request):
     try:
@@ -380,6 +401,7 @@ async def maintenance(app):
     while True:
         try:
             app["shares"].purge()
+            await asyncio.to_thread(app["address_votes"].purge)
             app["usage"].stats()
             app["reports"].purge()
             app["houses"].purge()
@@ -464,6 +486,7 @@ def create_app():
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
     app["reports"]=Reports(CACHE/"reports.sqlite3",public_counts=True)
+    app["address_votes"]=AddressVotes(CACHE/"address-votes.sqlite3")
     app["houses"]=Reports(CACHE/"houses.sqlite3",threshold=5)
     app["usage"]=Usage(CACHE/"usage.sqlite3")
     app["shares"]=Shares(CACHE/"shares.sqlite3")
@@ -488,6 +511,7 @@ def create_app():
     app.router.add_get("/weather/{city:[a-z-]+|gn-[0-9]+}",app["weather150"].get)
     app.router.add_get("/address",address)
     app.router.add_post("/address/resolve",address_resolve)
+    app.router.add_post("/address/vote",address_vote)
     app.router.add_get("/{region:[a-z0-9-]+}.json",schedule)
     return app
 

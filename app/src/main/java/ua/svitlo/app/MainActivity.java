@@ -117,10 +117,53 @@ public class MainActivity extends Activity {
   },()->resolveEnteredAddress117(id,city,street,house,district));
  }
 
+ private JSONObject addressVote119(String id,String city,String street,String house,String action,String vote)throws Exception{
+  return apiPost("/address/vote",new JSONObject().put("region",id).put("city",city).put("street",street).put("house",house).put("action",action).put("group",vote));
+ }
+ private void addressCommunity119(int index,JSONObject place){
+  String id=place.optString("region"),city=place.optString("city"),street=place.optString("street"),house=place.optString("house");
+  if(city.isEmpty()||street.isEmpty()||house.isEmpty()){Toast.makeText(this,"Потрібна точна адреса будинку. Додай адресу через форму пошуку.",Toast.LENGTH_LONG).show();return;}
+  addressCommunity119(id,city,street,house,place.optString("group"),index,place);
+ }
+ private void addressCommunity119(String id,String city,String street,String house,String current,int index,JSONObject place){
+  final Dialog[] dialog=new Dialog[1];
+  dialog[0]=sheet("Підчерга спільноти (Beta)",city+", "+street+", "+house,l->{
+   add(l,text("Підтверджуй лише відому тобі підчергу будинку. Ім'я, квартиру та геолокацію не передаємо. Голос діє 90 днів; його можна відкликати.",13,DIM,false),6);
+   if(!current.isEmpty())add(l,text("Обрана підчерга: "+current.replace("GPV",""),16,TEXT,true),5);
+   LinearLayout results=column();add(l,results,8);final boolean[] busy={false};final Runnable[] refresh=new Runnable[1];final java.util.function.BiConsumer<String,String> submit=(action,vote)->{
+    if(busy[0])return;busy[0]=true;results.removeAllViews();add(results,text("Завантаження…",14,DIM,false),8);
+    addressExecutor.execute(()->{JSONObject response=null;try{response=addressVote119(id,city,street,house,action,vote);}catch(Exception ignored){}final JSONObject value=response;runOnUiThread(()->{
+     busy[0]=false;if(isDestroyed()||dialog[0]==null||!dialog[0].isShowing())return;results.removeAllViews();
+     if(value==null){add(results,text("Не вдалося отримати дані. Для голосування потрібен індивідуальний токен пристрою.",13,DIM,false),5);add(results,sheetButton("Повторити",false,refresh[0]),6);return;}
+     String recommendation=value.optString("recommended","");if(recommendation.equals("null"))recommendation="";
+     JSONObject counts=value.optJSONObject("counts");
+     if(counts!=null&&counts.length()>0){List<String> keys=new ArrayList<>();Iterator<String> it=counts.keys();while(it.hasNext())keys.add(it.next());Collections.sort(keys);for(String key:keys)add(results,text(key.replace("GPV","")+" · "+counts.optInt(key)+" підтверджень",15,TEXT,false),5);}
+     else add(results,text("Недостатньо підтверджень для спільної рекомендації.",14,DIM,false),5);
+     if(!recommendation.isEmpty()){
+      final String chosen=recommendation;add(results,text("Рекомендація спільноти: "+chosen.replace("GPV",""),19,GREEN,true),8);
+      if(!current.isEmpty()&&!chosen.equals(current))add(results,text("Відрізняється від обраної підчерги. Перевір дані оператора перед зміною.",13,AMBER,false),4);
+      if(index<0)add(results,sheetButton("Використати цей графік",true,()->{dialog[0].dismiss();lookupRegion=id;pendingLookupPath=null;saveLocation(city+", "+street+", "+house,chosen,false,city,street,house,null);}),8);
+      else if(!chosen.equals(current))add(results,sheetButton("Змінити обрану підчергу",false,()->{new AlertDialog.Builder(this).setTitle("Змінити підчергу?").setMessage("Рекомендація спільноти, не підтвердження оператора.").setNegativeButton("Скасувати",null).setPositiveButton("Змінити",(d,w)->{if(addresses.optJSONObject(index)!=place)return;try{String old=Alerts.key(place);place.put("group",chosen);place.remove("lookupPath");place.remove("addressChecked");ScheduleWidget.rebind(this,old,place);if(index==selected)group=chosen;persist();PushSync.schedule(this,true);dialog[0].dismiss();render();}catch(Exception ignored){}}).show();}),8);
+     }
+     String own=value.optString("myGroup","");if(!own.isEmpty()&&!own.equals("null"))add(results,text("Твій голос: "+own.replace("GPV",""),13,DIM,false),4);
+     if(value.optBoolean("canVote")){
+      add(results,sheetButton("Підтвердити або виправити підчергу",true,()->pick("Підчерга","Обери відому тобі підчергу",knownGroups(id),true,selected->{String v=selected.startsWith("GPV")?selected:"GPV"+selected;submitAddressVote119(id,city,street,house,v,dialog[0],refresh[0]);})),8);
+      if(!own.isEmpty()&&!own.equals("null"))add(results,sheetButton("Відкликати голос",false,()->submitAddressVote119(id,city,street,house,"",dialog[0],refresh[0])),4);
+     }else add(results,text("Голосування поки доступне лише пристроям з індивідуальним токеном.",12,DIM,false),5);
+     Motion.wire(results);Motion.enter(results,dp(4));
+    });});
+   };
+   refresh[0]=()->submit.accept("read","");handler.post(refresh[0]);
+  });
+ }
+ private void submitAddressVote119(String id,String city,String street,String house,String vote,Dialog owner,Runnable refresh){
+  new AlertDialog.Builder(this).setTitle(vote.isEmpty()?"Відкликати голос?":"Надіслати підтвердження?").setMessage("До API буде передано адресу будинку та підчергу. Індивідуальні голоси не публікуються.").setNegativeButton("Скасувати",null).setPositiveButton("Підтвердити",(d,w)->{addressExecutor.execute(()->{boolean ok=false;try{addressVote119(id,city,street,house,vote.isEmpty()?"clear":"vote",vote);ok=true;}catch(Exception ignored){}final boolean saved=ok;runOnUiThread(()->{if(isDestroyed()||!owner.isShowing())return;Toast.makeText(this,saved?"Голос оновлено":"Не вдалося надіслати голос",Toast.LENGTH_SHORT).show();refresh.run();});});}).show();
+ }
  private void addressFallback(String id,String city,String street,String house,String detail){
   final Dialog[] d=new Dialog[1];d[0]=sheet("Підчергу не підтверджено",detail,l->{
    add(l,text(city+", "+street+", "+house,16,TEXT,true),12);
-   add(l,sheetButton("Відкрити довідник оператора",true,()->{d[0].dismiss();lookupRegion=id;addAddress();}),12);
+   add(l,sheetButton("Перевірити підчергу спільноти (Beta)",true,()->{d[0].dismiss();addressCommunity119(id,city,street,house,"",-1,null);}),12);
+   add(l,sheetButton("Відкрити довідник оператора",false,()->{d[0].dismiss();lookupRegion=id;addAddress();}),8);
    add(l,sheetButton("Вказати підчергу вручну",false,()->{d[0].dismiss();lookupRegion=id;chooseForAddress(city,street,house);}),8);
    add(l,sheetButton("Перевірити на сайті оператора",false,()->openLink(site(id))),8);
    add(l,sheetButton("Виправити адресу",false,()->{d[0].dismiss();addressForm(id,city,street,house);}),8);
@@ -396,7 +439,7 @@ public class MainActivity extends Activity {
   headerAction(quick,"bell","Сповіщення",()->{d[0].dismiss();notificationSettings(index);});
   headerAction(quick,"share","Поділитися графіком",()->{d[0].dismiss();shareAddress(a);});add(l,quick,8);
   LinearLayout menu=column();menu.setPadding(dp(6),dp(2),dp(6),dp(2));menu.setBackground(shape(0xff292b32,16));add(l,menu,10);
-  if(!a.optBoolean("groupOnly",false))menuAction108(menu,"refresh","Перевірити підчергу",TEXT,()->{d[0].dismiss();recheckAddress(index,a);});
+  if(!a.optBoolean("groupOnly",false)){menuAction108(menu,"refresh","Перевірити підчергу",TEXT,()->{d[0].dismiss();recheckAddress(index,a);});menuAction108(menu,"zap","Підчерга спільноти (Beta)",TEXT,()->{d[0].dismiss();addressCommunity119(index,a);});}
   menuAction108(menu,"home","Статус будинку",TEXT,()->{d[0].dismiss();houseStatus(a);});
   menuAction108(menu,"clock","Знайти час зі світлом",TEXT,()->{d[0].dismiss();planning();});
   menuAction108(menu,"zap","Фактична наявність світла",TEXT,()->{d[0].dismiss();community(a);});

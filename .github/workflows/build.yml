@@ -37,7 +37,7 @@ jobs:
           python3 -m pip install aiohttp
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py
-          python3 -m unittest test_reports test_release075 test_normalize test_feeds test_reliability test_push085 test_public_counts test_weather150 test_settlements108 test_address115
+          python3 -m unittest test_reports test_release075 test_normalize test_feeds test_reliability test_push085 test_public_counts test_weather150 test_settlements108 test_address115 test_address_votes
       - name: Package server source
         run: |
           mkdir -p /tmp/lampo-server
@@ -45,7 +45,7 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md server/update.sh /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.5.1-118
+          name: Lampo-Server-1.5.1-119
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Build permanently signed APK
