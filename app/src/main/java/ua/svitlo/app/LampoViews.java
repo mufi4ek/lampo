@@ -74,6 +74,7 @@ final class LampoViews {
     case "layers":path(c,5,17,24,6,43,17,24,28,5,17);path(c,5,25,24,36,43,25);path(c,5,33,24,44,43,33);break;
     case "phone":c.drawRoundRect(13,4,35,44,4,4,p);line(c,20,10,28,10);line(c,22,38,26,38);break;
     case "cloud":{android.graphics.Path q=new android.graphics.Path();q.moveTo(11,35);q.cubicTo(0,35,2,20,12,19);q.cubicTo(12,5,31,3,36,17);q.cubicTo(51,17,49,35,37,35);q.close();c.drawPath(q,p);path(c,16,25,22,31,32,21);break;}
+    case "edit":path(c,8,33,8,40,15,40,40,15,33,8,8,33);line(c,28,13,35,20);line(c,8,33,15,40);break;
     case "plus":p.setStrokeWidth(3.3f);line(c,24,12,24,36);line(c,12,24,36,24);break;
     case "share":c.drawCircle(11,24,5,p);c.drawCircle(37,10,5,p);c.drawCircle(37,38,5,p);line(c,16,22,32,12);line(c,16,26,32,36);break;
     case "trash":path(c,13,15,15,42,33,42,35,15);line(c,8,12,40,12);path(c,18,12,18,6,30,6,30,12);line(c,21,21,21,34);line(c,27,21,27,34);break;
