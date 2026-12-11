@@ -124,11 +124,11 @@ async def catalog(request):
     for r,op in OPS.items():
         d=read(r)
         current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and not suspension(d) and now.timestamp()-checked_at(d)<1800)
-        groups=set()
+        groups={"GPV"+g for g in op.groups}
         if d:
             for day in d["fact"]["data"].values(): groups.update(day.keys())
         rows.append({"id":r,"name":op.name,"site":op.site,
-                     "groups":sorted(groups) if groups else ["GPV"+g for g in op.groups],
+                     "groups":sorted(groups,key=lambda g:tuple(int(x) for x in g[3:].split(".")) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g) else (99999,)),
                      "available":r in FEEDS or (op.available and not op.by_address),
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
                      "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":suspension(d)})

@@ -77,9 +77,11 @@ public class MainActivity extends Activity {
    list.setOnItemClickListener((parent,v,pos,id)->{String value=adapter.getItem(pos);if(value!=null){ref[0].dismiss();chosen.accept(value);}});
   });
  }
- private List<String> knownGroups(String id){List<String> known=new ArrayList<>();try{JSONObject cached=new JSONObject(prefs.getString("data_"+id,"{}"));JSONObject fact=cached.optJSONObject("fact"),days=fact==null?null:fact.optJSONObject("data");if(days!=null)for(String day:keys(days)){JSONObject dayObj=days.optJSONObject(day);for(String g:keys(dayObj))if(g.matches("GPV[0-9]+(?:\\.[0-9]+)?")&&!known.contains(g.substring(3)))known.add(g.substring(3));}}catch(Exception ignored){}
- if(known.isEmpty()&&id.equals("chernivtsi-oe")){for(int n=1;n<=12;n++)known.add(""+n);}if(known.isEmpty()){int count=id.equals("kyiv")?60:id.equals("dnipro")?18:6;for(int i=1;i<=count;i++){known.add(i+".1");if(count==6)known.add(i+".2");}}
- known.sort((a,b)->{int c=Integer.compare(Integer.parseInt(a.split("\\.")[0]),Integer.parseInt(b.split("\\.")[0]));return c==0?a.compareTo(b):c;});return known;}
+ private List<String> knownGroups(String id){
+  Set<String> published=new HashSet<>();
+  try{JSONObject cached=new JSONObject(prefs.getString("data_"+id,"{}"));JSONObject fact=cached.optJSONObject("fact"),days=fact==null?null:fact.optJSONObject("data");if(days!=null)for(String day:keys(days)){JSONObject obj=days.optJSONObject(day);if(obj!=null)published.addAll(keys(obj));}}catch(Exception ignored){}
+  return RegionCatalog.selectableGroups(id,published);
+ }
  private void choose(){String id=lookupRegion;pick("Обрати підчергу",regionName(id),knownGroups(id),true,g->{lookupRegion=id;saveLocation("Підчерга "+g,"GPV"+g,true,"","","",null);});}
  private LinearLayout placeOption(String glyph,String title,String hint,boolean primary,Runnable click){
   LinearLayout v=row();v.setPadding(dp(13),dp(12),dp(13),dp(12));v.setMinimumHeight(dp(68));v.setBackground(shape(primary?0xff3a3322:0xff303137,15));
@@ -726,7 +728,7 @@ public class MainActivity extends Activity {
  private void launchBulb(){if(pageFrame==null||!Motion.enabled(this))return;FrameLayout overlay=new FrameLayout(this);overlay.setBackgroundColor(surface(BG));overlay.setClickable(true);overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);ImageView bulb=new ImageView(this);bulb.setImageResource(R.drawable.ic_brand_bulb);bulb.setScaleType(ImageView.ScaleType.FIT_CENTER);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(76),dp(76),Gravity.CENTER);overlay.addView(bulb,bp);pageFrame.addView(overlay,new FrameLayout.LayoutParams(-1,-1));bulb.setAlpha(0f);bulb.setScaleX(.76f);bulb.setScaleY(.76f);
   Runnable remove=()->{if(overlay.getParent()==pageFrame)pageFrame.removeView(overlay);};overlay.setOnClickListener(v->remove.run());bulb.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(210).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).withEndAction(()->overlay.animate().alpha(0f).setStartDelay(100).setDuration(180).withEndAction(remove).start()).start();handler.postDelayed(remove,650);
  }
- private void finishRender(int old,boolean animated){final LinearLayout current=root;final ScrollView sc=scroll;Motion.wire(current);updateMetadata();current.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){android.view.ViewTreeObserver observer=current.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(this);if(root==current&&scroll==sc){sc.scrollTo(0,old);if(slideDirection111!=0)playSlide111();else if(animated&&outgoing111==null)Motion.enter(current,dp(7));}return true;}});}
+ private void finishRender(int old,boolean animated){if(tab==0)WeatherSync121.active(this,(weatherChip150!=null||sunText150!=null)?weatherCity150():"");final LinearLayout current=root;final ScrollView sc=scroll;Motion.wire(current);updateMetadata();current.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){android.view.ViewTreeObserver observer=current.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(this);if(root==current&&scroll==sc){sc.scrollTo(0,old);if(slideDirection111!=0)playSlide111();else if(animated&&outgoing111==null)Motion.enter(current,dp(7));}return true;}});}
  private void render(){
   if(prefs==null||isFinishing())return;boolean newShell=pageFrame==null;boolean tabChanged=renderedTab!=tab;boolean addressChanged=renderedAddress!=selected&&tab==0;boolean overviewChanged=!newShell&&!tabChanged&&tab==0&&renderedOverview!=overview();if(overviewChanged&&renderedOverview&&scroll!=null)overviewOffset114=scroll.getScrollY();if(tabChanged&&renderedTab>=0&&scroll!=null)tabOffsets[renderedTab]=scroll.getScrollY();int old=scroll==null?0:overviewChanged?(overview()?overviewOffset114:0):tabChanged?tabOffsets[tab]:addressChanged?0:scroll.getScrollY();if(placesScroll!=null)placesOffset=placesScroll.getScrollX();placesScroll=null;
   locationLabel150=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
@@ -1007,6 +1009,7 @@ public class MainActivity extends Activity {
 
  private final ExecutorService weatherWorker150=Executors.newFixedThreadPool(2);
  private final Map<String,JSONObject> weatherCache150=new HashMap<>();
+ private final Map<String,Long> weatherCacheStamp121=new HashMap<>();
  private final Map<String,Long> weatherAttempt150=new HashMap<>();
  private final Set<String> weatherPending150=new HashSet<>(),weatherFailed113=new HashSet<>();
  private final Map<String,LinkedHashSet<Runnable>> weatherListeners113=new HashMap<>();
@@ -1042,29 +1045,37 @@ public class MainActivity extends Activity {
  }
 
  private String weatherName150(String id){int i=Arrays.asList(cityIds150).indexOf(id);return i<0?prefs.getString("weatherName108_"+id,"Населений пункт"):cityNames150[i];}
- private JSONObject weatherData150(String id){if(id.isEmpty())return null;JSONObject cached=weatherCache150.get(id);if(cached==null)try{cached=new JSONObject(prefs.getString("weatherData150_"+id,""));weatherCache150.put(id,cached);}catch(Exception ignored){}return cached;}
- private String symbol150(String s){return s.contains("thunder")?"ϟ":s.contains("snow")?"❄":s.contains("rain")||s.contains("sleet")?"☂":s.contains("clearsky")?"☀":s.contains("partlycloudy")||s.contains("fair")?"⛅":"☁";}
- private String condition150(String s){return s.contains("thunder")?"Гроза":s.contains("sleet")?"Мокрий сніг":s.contains("snow")?"Сніг":s.contains("rain")?"Дощ":s.contains("fog")?"Туман":s.contains("clearsky")?"Ясно":s.contains("partlycloudy")||s.contains("fair")?"Мінлива хмарність":s.isEmpty()?"Немає опису":"Хмарно";}
+ private JSONObject weatherData150(String id){
+  if(!WeatherSync121.valid(id))return null;long stamp=prefs.getLong("weatherReceived121_"+id,0);
+  if(!weatherCache150.containsKey(id)||!Objects.equals(weatherCacheStamp121.get(id),stamp)){JSONObject value=WeatherSync121.cached(this,id);if(value!=null){weatherCache150.put(id,value);weatherCacheStamp121.put(id,stamp);}}
+  return weatherCache150.get(id);
+ }
+ private JSONObject currentWeather121(JSONObject data){
+  if(data==null)return null;JSONObject current=data.optJSONObject("current"),best=current;long now=System.currentTimeMillis(),distance=Long.MAX_VALUE;
+  if(current!=null)try{distance=Math.abs(OffsetDateTime.parse(current.optString("time")).toInstant().toEpochMilli()-now);}catch(Exception ignored){}
+  JSONArray hours=data.optJSONArray("hourly");if(hours!=null)for(int i=0;i<hours.length();i++){JSONObject item=hours.optJSONObject(i);if(item==null)continue;try{long gap=Math.abs(OffsetDateTime.parse(item.optString("time")).toInstant().toEpochMilli()-now);if(gap<distance){distance=gap;best=item;}}catch(Exception ignored){}}
+  return best;
+ }
  private String temp150(JSONObject j,String key){double v=j==null?Double.NaN:j.optDouble(key,Double.NaN);return Double.isFinite(v)?String.format(Locale.ROOT,"%+d°",Math.round(v)):"—";}
- private boolean weatherStale150(JSONObject j){return j==null||j.optBoolean("stale")||System.currentTimeMillis()/1000-j.optLong("checked",0)>3600;}
+ private boolean weatherStale150(JSONObject j){return j==null||j.optBoolean("stale")||System.currentTimeMillis()-WeatherSync121.received(this,j.optString("city"))>WeatherCadence121.INTERVAL+3600000L;}
  private void weatherHeader150(LinearLayout header){weatherChip150=text("☁ —",13,DIM,true);weatherChip150.setGravity(Gravity.CENTER);weatherChip150.setSingleLine(true);weatherChip150.setContentDescription("Погода");weatherChip150.setOnClickListener(v->weatherDetails150());weatherChip150.setMinHeight(dp(44));weatherChip150.setPadding(dp(2),0,dp(2),0);header.addView(weatherChip150,new LinearLayout.LayoutParams(-2,dp(44)));updateWeather150();}
  private void updateWeather150(){
-  if(tab!=0||weatherChip150==null&&sunText150==null)return;String city=weatherCity150();if(!city.isEmpty())requestWeather150(city,false,null);else autoWeather115();
-  JSONObject j=weatherData150(city),current=j==null?null:j.optJSONObject("current");boolean stale=weatherStale150(j);
+  if(tab!=0||weatherChip150==null&&sunText150==null)return;String city=weatherCity150();WeatherSync121.active(this,city);if(!city.isEmpty())requestWeather150(city,false,null);else autoWeather115();
+  JSONObject j=weatherData150(city),current=currentWeather121(j);boolean stale=weatherStale150(j);
   if(weatherChip150!=null){String value=city.isEmpty()?"☁ —":current==null?(weatherPending150.contains(city)?"☁ …":"☁ —"):symbol150(current.optString("symbol"))+" "+temp150(current,"temp");setTextIfDifferent(weatherChip150,value);weatherChip150.setTextColor(fg(stale?DIM:TEXT));weatherChip150.setContentDescription("Погода "+weatherName150(city)+(stale?", не оновлено":"")+(current==null?"":", "+temp150(current,"temp")));}
   updateSun150(j);
  }
  private void requestWeather150(String city,boolean force,Runnable callback){
-  if(city.isEmpty()||isDestroyed())return;
+  if(!WeatherSync121.valid(city)||isDestroyed())return;
   if(weatherPending150.contains(city)){if(callback!=null)weatherListeners113.computeIfAbsent(city,k->new LinkedHashSet<>()).add(callback);return;}
-  long now=SystemClock.elapsedRealtime(),interval=weatherFailed113.contains(city)?60000L:(Reliability.saver(this)||Reliability.dataSaver(this)?3600000L:1800000L);
-  Long last=weatherAttempt150.get(city);if(!force&&last!=null&&now-last<interval)return;
+  long now=SystemClock.elapsedRealtime();Long last=weatherAttempt150.get(city);
+  if(!force&&(!WeatherSync121.due(this,city)||(weatherFailed113.contains(city)&&last!=null&&!WeatherCadence121.retryAllowed(now,last))))return;
   if(callback!=null)weatherListeners113.computeIfAbsent(city,k->new LinkedHashSet<>()).add(callback);weatherPending150.add(city);
   weatherWorker150.execute(()->{
-   JSONObject value=null;try{HttpURLConnection h=(HttpURLConnection)new URL(LAMPO_API+"/weather/"+city).openConnection();h.setInstanceFollowRedirects(false);h.setConnectTimeout(8000);h.setReadTimeout(30000);try{ApiAuth.apply(this,h);if(h.getResponseCode()==200){try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>65536)throw new IOException("Large forecast");out.write(buf,0,n);}JSONObject j=new JSONObject(out.toString("UTF-8"));if(city.equals(j.optString("city"))&&j.optJSONObject("current")!=null)value=j;}}}finally{h.disconnect();}}catch(Exception ignored){}
+   JSONObject value=null;try{value=WeatherSync121.refresh(this,city,force);}catch(Exception ignored){}
    final JSONObject result=value;runOnUiThread(()->{
     weatherPending150.remove(city);LinkedHashSet<Runnable> listeners=weatherListeners113.remove(city);if(isDestroyed())return;weatherAttempt150.put(city,SystemClock.elapsedRealtime());
-    if(result!=null){weatherFailed113.remove(city);weatherCache150.put(city,result);SharedPreferences.Editor edit=prefs.edit().putString("weatherData150_"+city,result.toString());if(city.startsWith("gn-")&&!result.optString("name").isEmpty())edit.putString("weatherName108_"+city,result.optString("name"));edit.apply();}else weatherFailed113.add(city);
+    if(result!=null){weatherFailed113.remove(city);weatherCache150.put(city,result);weatherCacheStamp121.put(city,prefs.getLong("weatherReceived121_"+city,0));}else weatherFailed113.add(city);
     if(city.equals(weatherCity150()))updateWeather150();if(listeners!=null)for(Runnable listener:listeners)listener.run();
    });
   });
@@ -1088,7 +1099,7 @@ public class MainActivity extends Activity {
   });
  }
 
- private void weatherSettings150(){sheet("Погода","У шапці показується лише іконка та температура.",l->{Toggle t=alertSwitch("Погода у шапці",prefs.getBoolean("weather150",true));t.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("weather150",on).apply();});add(l,t,6);add(l,sheetButton("Обрати населений пункт",false,this::chooseWeatherCity150),8);add(l,text("Прогноз: MET Norway · CC BY 4.0. Додатковий блок сходу й заходу сонця налаштовується у вигляді головного екрана.",12,DIM,false),8);}).setOnDismissListener(d->render());}
+ private void weatherSettings150(){sheet("Погода","Автоматичне оновлення приблизно двічі на добу. У шапці — іконка та температура.",l->{Toggle t=alertSwitch("Погода у шапці",prefs.getBoolean("weather150",true));t.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("weather150",on).apply();});add(l,t,6);add(l,sheetButton("Обрати населений пункт",false,this::chooseWeatherCity150),8);add(l,text("Прогноз: MET Norway · CC BY 4.0. Додатковий блок сходу й заходу сонця налаштовується у вигляді головного екрана.",12,DIM,false),8);}).setOnDismissListener(d->render());}
  private String weatherDay108(String day){try{LocalDate date=LocalDate.parse(day),today=LocalDate.now(Schedule.ZONE);if(date.equals(today))return "Сьогодні";if(date.equals(today.plusDays(1)))return "Завтра";String name=date.format(DateTimeFormatter.ofPattern("EEEE",new Locale("uk","UA")));return name.substring(0,1).toUpperCase(new Locale("uk","UA"))+name.substring(1);}catch(Exception e){return day;}}
  private View weatherRange108(double low,double high,double min,double max){
   return new View(this){final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -1100,7 +1111,7 @@ public class MainActivity extends Activity {
   LinearLayout result=column();Runnable[] draw=new Runnable[1];Runnable complete=()->{if(d[0]!=null&&d[0].isShowing())draw[0].run();};
   headerAction(toolbar,"refresh","Оновити прогноз",()->{requestWeather150(city,true,complete);draw[0].run();});
   headerAction(toolbar,"pin","Обрати населений пункт",()->{d[0].dismiss();chooseWeatherCity150();});add(l,toolbar,0);add(l,result,4);
-  draw[0]=()->{JSONObject j=weatherData150(city),cur=j==null?null:j.optJSONObject("current");setTextIfDifferent(cityTitle,weatherName150(city));result.removeAllViews();
+  draw[0]=()->{JSONObject j=weatherData150(city),cur=currentWeather121(j);setTextIfDifferent(cityTitle,weatherName150(city));result.removeAllViews();
    if(cur==null){if(weatherPending150.contains(city)){LinearLayout loading=row();loading.setGravity(Gravity.CENTER_VERTICAL);ProgressBar spinner=new ProgressBar(this);spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent()));fixed(loading,spinner,24,24,0);weighted(loading,text("Завантажуємо прогноз…",14,DIM,false),10);add(result,loading,12);}else add(result,text("Не вдалося завантажити прогноз. Спробуй оновити.",14,DIM,false),12);return;}
    LinearLayout current=row();current.setGravity(Gravity.CENTER_VERTICAL);weighted(current,text(symbol150(cur.optString("symbol"))+"  "+temp150(cur,"temp"),32,TEXT,true),0);
    LinearLayout info=column();add(info,text(condition150(cur.optString("symbol")),14,TEXT,true),0);if(!cur.isNull("feels"))add(info,text("Відчувається "+temp150(cur,"feels"),12,DIM,false),3);weighted(current,info,8);add(result,current,5);
@@ -1114,7 +1125,7 @@ public class MainActivity extends Activity {
     for(int i=0;i<days.length();i++){JSONObject item=days.optJSONObject(i);if(item==null)continue;LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setMinimumHeight(dp(42));TextView label=text(weatherDay108(item.optString("date")),12,TEXT,true);label.setSingleLine(true);fixed(line,label,82,30,0);TextView sym=text(symbol150(item.optString("symbol")),17,TEXT,false);sym.setGravity(Gravity.CENTER);fixed(line,sym,27,32,1);TextView low=text(temp150(item,"low"),12,DIM,false);low.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,low,32,30,1);View range=weatherRange108(item.optDouble("low"),item.optDouble("high"),min,max);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(18),1);rp.leftMargin=dp(5);rp.rightMargin=dp(5);line.addView(range,rp);TextView high=text(temp150(item,"high"),12,TEXT,true);high.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,high,32,30,0);line.setContentDescription(weatherDay108(item.optString("date"))+", "+condition150(item.optString("symbol"))+", "+temp150(item,"low")+" – "+temp150(item,"high"));add(week,line,0);}add(result,week,5);
    }else add(result,text("Денні дані недоступні",12,DIM,false),5);
    String sun=sunLabel150(j);if(!sun.isEmpty())add(result,text(sun,13,AMBER,true),10);long checked=j.optLong("checked",0);add(result,text((weatherPending150.contains(city)?"Оновлення… · ":weatherFailed113.contains(city)?"Не вдалося оновити · ":weatherStale150(j)?"Збережені дані · ":"Оновлено · ")+(checked>0?Instant.ofEpochSecond(checked).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")):"—"),11,DIM,false),8);add(result,text("MET Norway · CC BY 4.0. Мінімум і максимум за доступними прогнозними відліками.",11,DIM,false),5);add(result,action("Офіційні попередження УкрГМЦ ↗",()->openLink("https://www.meteo.gov.ua/ua/Meteorolohichni-poperedzhennya")),5);Motion.wire(result);Motion.enter(result,dp(4));
-  };requestWeather150(city,weatherData150(city)==null||weatherStale150(weatherData150(city)),complete);draw[0].run();
+  };requestWeather150(city,false,complete);draw[0].run();
  });}
 
  private String sunLabel150(JSONObject j){if(j==null)return "";JSONArray a=j.optJSONArray("sun");if(a==null)return "";Instant now=Instant.now();Instant earliest=null;String title="";for(int i=0;i<a.length();i++){JSONObject day=a.optJSONObject(i);if(day==null)continue;for(String k:new String[]{"sunrise","sunset"})try{Instant t=OffsetDateTime.parse(day.optString(k)).toInstant();if(t.isAfter(now)&&(earliest==null||t.isBefore(earliest))){earliest=t;title=k.equals("sunrise")?"До сходу сонця":"До заходу сонця";}}catch(Exception ignored){}}if(earliest==null)return "";return title+": "+ScheduleWindow.duration(Duration.between(now,earliest).toMillis())+" · "+earliest.atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));}

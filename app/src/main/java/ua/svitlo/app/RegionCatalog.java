@@ -26,5 +26,20 @@ final class RegionCatalog {
   if(id.equals("cek"))return new String[]{"https://raw.githubusercontent.com/szheliab/DNIPRO_CEK_PARSER/main/out/cek.json","dnipro","ЦЕК · DNIPRO_CEK_PARSER"};
   return null;
  }
+ /** A partial schedule must not hide configured groups. */
+ static java.util.List<String> selectableGroups(String id,java.util.Collection<String> published){
+  java.util.Set<String> groups=new java.util.HashSet<>();
+  if("crimea".equals(id)||"sevastopol".equals(id)||!Arrays.asList(REGION_IDS).contains(id))return new java.util.ArrayList<>();
+  boolean kyiv="kyiv".equals(id),dnipro="dnipro".equals(id),chernivtsi="chernivtsi-oe".equals(id);
+  if(kyiv||dnipro){for(int i=1;i<=(kyiv?60:18);i++)groups.add(i+".1");}
+  else if(chernivtsi){for(int i=1;i<=12;i++)groups.add(""+i);}
+  else{for(int i=1;i<=6;i++){groups.add(i+".1");groups.add(i+".2");}}
+  if(!kyiv&&!dnipro&&!chernivtsi&&published!=null)for(String raw:published){
+   if(raw==null)continue;String value=raw.replaceFirst("^GPV","");
+   if(value.matches("[1-9][0-9]{0,2}(?:\\.[1-9][0-9]?)?"))groups.add(value);
+  }
+  java.util.List<String> result=new java.util.ArrayList<>(groups);
+  result.sort((x,y)->{int n=Integer.compare(Integer.parseInt(x.split("\\.")[0]),Integer.parseInt(y.split("\\.")[0]));return n==0?x.compareTo(y):n;});return result;
+ }
  private RegionCatalog() {}
 }

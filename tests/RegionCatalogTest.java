@@ -17,5 +17,13 @@ public final class RegionCatalogTest {
   assert RegionCatalog.mirrorInfo("cek")[1].equals("dnipro");
   assert RegionCatalog.mirrorInfo("chernivtsi-oe")[1].equals("chernivtsi");
   assert RegionCatalog.mirrorInfo("crimea") == null;
+  java.util.List<String> partial=RegionCatalog.selectableGroups("kyiv-region",java.util.Arrays.asList("GPV1.1","GPV5.1"));
+  assert partial.size()==12 && partial.contains("5.2") && partial.contains("6.2");
+  assert RegionCatalog.selectableGroups("odesa",java.util.Collections.emptyList()).contains("6.2");
+  assert RegionCatalog.selectableGroups("cek",java.util.Collections.emptyList()).size()==12;
+  assert RegionCatalog.selectableGroups("kyiv",java.util.Arrays.asList("GPV5.2")).size()==60;
+  assert !RegionCatalog.selectableGroups("dnipro",java.util.Arrays.asList("GPV5.2")).contains("5.2");
+  assert RegionCatalog.selectableGroups("dnipro",java.util.Collections.emptyList()).size()==18;
+  assert RegionCatalog.selectableGroups("chernivtsi-oe",java.util.Arrays.asList("GPV5.2")).size()==12;
  }
 }
