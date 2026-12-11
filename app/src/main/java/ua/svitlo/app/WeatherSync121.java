@@ -20,7 +20,7 @@ final class WeatherSync121 {
   if(!selected.equals(p.getString("weatherActive121","")))p.edit().putString("weatherActive121",selected).apply();
   JobScheduler jobs=c.getSystemService(JobScheduler.class);if(jobs==null)return;
   if(selected.isEmpty()){jobs.cancel(JOB);return;}
-  if(jobs.getPendingJob(JOB)==null)jobs.schedule(new JobInfo.Builder(JOB,new ComponentName(c,WeatherJob121.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(WeatherCadence121.INTERVAL,60L*60*1000).setPersisted(true).setBackoffCriteria(30L*60*1000,JobInfo.BACKOFF_POLICY_LINEAR).build());
+  JobInfo old=jobs.getPendingJob(JOB);long check=60L*60*1000;if(old==null||old.getIntervalMillis()!=check)jobs.schedule(new JobInfo.Builder(JOB,new ComponentName(c,WeatherJob121.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(check,15L*60*1000).setPersisted(true).setBackoffCriteria(30L*60*1000,JobInfo.BACKOFF_POLICY_LINEAR).build());
  }
  static String active(Context c){return Alerts.settings(c).getString("weatherActive121","");}
  static JSONObject refresh(Context context,String city,boolean force)throws Exception{

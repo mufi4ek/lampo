@@ -731,7 +731,7 @@ public class MainActivity extends Activity {
  private void finishRender(int old,boolean animated){if(tab==0)WeatherSync121.active(this,(weatherChip150!=null||sunText150!=null)?weatherCity150():"");final LinearLayout current=root;final ScrollView sc=scroll;Motion.wire(current);updateMetadata();current.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){android.view.ViewTreeObserver observer=current.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(this);if(root==current&&scroll==sc){sc.scrollTo(0,old);if(slideDirection111!=0)playSlide111();else if(animated&&outgoing111==null)Motion.enter(current,dp(7));}return true;}});}
  private void render(){
   if(prefs==null||isFinishing())return;boolean newShell=pageFrame==null;boolean tabChanged=renderedTab!=tab;boolean addressChanged=renderedAddress!=selected&&tab==0;boolean overviewChanged=!newShell&&!tabChanged&&tab==0&&renderedOverview!=overview();if(overviewChanged&&renderedOverview&&scroll!=null)overviewOffset114=scroll.getScrollY();if(tabChanged&&renderedTab>=0&&scroll!=null)tabOffsets[renderedTab]=scroll.getScrollY();int old=scroll==null?0:overviewChanged?(overview()?overviewOffset114:0):tabChanged?tabOffsets[tab]:addressChanged?0:scroll.getScrollY();if(placesScroll!=null)placesOffset=placesScroll.getScrollX();placesScroll=null;
-  locationLabel150=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
+  locationLabel150=null;homeSun121=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
   if(newShell)createShell();else if(tabChanged)prepareSlide111(Integer.signum(navIndex111(tab)-navIndex111(renderedTab)));else if(overviewChanged)prepareSlide111(overview()?-1:1);else if(addressChanged&&!overview())prepareSlide111(Integer.signum(selected-renderedAddress));applyGlassBackground();if(newShell||tabChanged||!navAppearance.equals(homeMode()+"|"+accent()))updateNav();renderedTab=tab;renderedAddress=selected;
   if(root!=null){android.transition.TransitionManager.endTransitions(root);root.animate().cancel();root.setAlpha(1);root.setTranslationY(0);}scroll.removeAllViews();root=column();int side=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(720))/2);root.setPadding(side,dp(14),side,dp(26));scroll.addView(root,new FrameLayout.LayoutParams(-1,-2));syncSnow();
   boolean animatePage=!newShell&&(tabChanged||addressChanged||renderedOverview!=overview());renderedOverview=overview();
@@ -1101,11 +1101,7 @@ public class MainActivity extends Activity {
 
  private void weatherSettings150(){sheet("Погода","Автоматичне оновлення приблизно двічі на добу. У шапці — іконка та температура.",l->{Toggle t=alertSwitch("Погода у шапці",prefs.getBoolean("weather150",true));t.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("weather150",on).apply();});add(l,t,6);add(l,sheetButton("Обрати населений пункт",false,this::chooseWeatherCity150),8);add(l,text("Прогноз: MET Norway · CC BY 4.0. Додатковий блок сходу й заходу сонця налаштовується у вигляді головного екрана.",12,DIM,false),8);}).setOnDismissListener(d->render());}
  private String weatherDay108(String day){try{LocalDate date=LocalDate.parse(day),today=LocalDate.now(Schedule.ZONE);if(date.equals(today))return "Сьогодні";if(date.equals(today.plusDays(1)))return "Завтра";String name=date.format(DateTimeFormatter.ofPattern("EEEE",new Locale("uk","UA")));return name.substring(0,1).toUpperCase(new Locale("uk","UA"))+name.substring(1);}catch(Exception e){return day;}}
- private View weatherRange108(double low,double high,double min,double max){
-  return new View(this){final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-   @Override protected void onDraw(android.graphics.Canvas c){float y=getHeight()/2f,w=getWidth(),r=dp(3);paint.setColor(surface(0xff42444b));c.drawRoundRect(0,y-r,w,y+r,r,r,paint);if(!Double.isFinite(low)||!Double.isFinite(high))return;double span=Math.max(1,max-min);float x=(float)((low-min)/span*w),z=(float)((high-min)/span*w);paint.setColor(accent());c.drawRoundRect(Math.max(0,Math.min(w-dp(5),x)),y-r,Math.min(w,Math.max(x+dp(5),z)),y+r,r,r,paint);}
-  };
- }
+ private String weatherDate121(String day){try{return LocalDate.parse(day).format(DateTimeFormatter.ofPattern("dd.MM"));}catch(Exception e){return "";}}
  private void weatherDetails150(){String city=weatherCity150();if(city.isEmpty()){chooseWeatherCity150();return;}final Dialog[] d=new Dialog[1];d[0]=sheet("Погода","",l->{
   LinearLayout toolbar=row();toolbar.setGravity(Gravity.CENTER_VERTICAL);TextView cityTitle=text(weatherName150(city),19,TEXT,true);weighted(toolbar,cityTitle,0);
   LinearLayout result=column();Runnable[] draw=new Runnable[1];Runnable complete=()->{if(d[0]!=null&&d[0].isShowing())draw[0].run();};
@@ -1117,40 +1113,78 @@ public class MainActivity extends Activity {
    LinearLayout info=column();add(info,text(condition150(cur.optString("symbol")),14,TEXT,true),0);if(!cur.isNull("feels"))add(info,text("Відчувається "+temp150(cur,"feels"),12,DIM,false),3);weighted(current,info,8);add(result,current,5);
    LinearLayout details=row();if(!cur.isNull("wind"))weighted(details,text(String.format(Locale.ROOT,"Вітер %.0f км/год",cur.optDouble("wind")*3.6),12,DIM,false),0);if(!cur.isNull("precip"))weighted(details,text("Опади "+cur.optInt("precip")+"%",12,DIM,false),5);add(result,details,4);
    add(result,text("ПОГОДИННО",11,DIM,true),14);HorizontalScrollView h=new HorizontalScrollView(this);h.setHorizontalScrollBarEnabled(false);LinearLayout hourly=row();JSONArray hours=j.optJSONArray("hourly");
-   if(hours!=null)for(int i=0;i<hours.length();i++){JSONObject item=hours.optJSONObject(i);if(item==null)continue;LinearLayout col=column();col.setGravity(Gravity.CENTER);String time=item.optString("time");centerAdd(col,text(time.length()>=16?time.substring(11,16):"—",12,DIM,false),-2,-2,0);centerAdd(col,text(symbol150(item.optString("symbol")),20,TEXT,false),-2,-2,4);centerAdd(col,text(temp150(item,"temp"),15,TEXT,true),-2,-2,3);fixed(hourly,col,57,75,0);}h.addView(hourly);add(result,h,5);
+   if(hours!=null)for(int i=0;i<hours.length();i++){JSONObject item=hours.optJSONObject(i);if(item==null)continue;LinearLayout col=column();col.setGravity(Gravity.CENTER);String time=item.optString("time");try{if(OffsetDateTime.parse(time).toInstant().isBefore(Instant.now().minusSeconds(1800)))continue;}catch(Exception ignored){continue;}centerAdd(col,text(time.length()>=16?time.substring(11,16):"—",12,DIM,false),-2,-2,0);centerAdd(col,text(symbol150(item.optString("symbol")),20,TEXT,false),-2,-2,4);centerAdd(col,text(temp150(item,"temp"),15,TEXT,true),-2,-2,3);fixed(hourly,col,57,75,0);}h.addView(hourly);if(hourly.getChildCount()>0)add(result,h,5);else add(result,text("Погодинний прогноз потребує оновлення",12,DIM,false),5);
    add(result,text("ПРОГНОЗ НА 7 ДНІВ",11,DIM,true),12);
-   JSONArray days=j.optJSONArray("daily");double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
-   if(days!=null)for(int i=0;i<days.length();i++){JSONObject item=days.optJSONObject(i);if(item==null)continue;double low=item.optDouble("low"),high=item.optDouble("high");if(Double.isFinite(low)&&Double.isFinite(high)){min=Math.min(min,low);max=Math.max(max,high);}}
-   if(days!=null&&Double.isFinite(min)&&Double.isFinite(max)){LinearLayout week=column();week.setPadding(dp(8),dp(5),dp(8),dp(5));week.setBackground(shape(0xff292b32,14));
-    for(int i=0;i<days.length();i++){JSONObject item=days.optJSONObject(i);if(item==null)continue;LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setMinimumHeight(dp(42));TextView label=text(weatherDay108(item.optString("date")),12,TEXT,true);label.setSingleLine(true);fixed(line,label,82,30,0);TextView sym=text(symbol150(item.optString("symbol")),17,TEXT,false);sym.setGravity(Gravity.CENTER);fixed(line,sym,27,32,1);TextView low=text(temp150(item,"low"),12,DIM,false);low.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,low,32,30,1);View range=weatherRange108(item.optDouble("low"),item.optDouble("high"),min,max);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(18),1);rp.leftMargin=dp(5);rp.rightMargin=dp(5);line.addView(range,rp);TextView high=text(temp150(item,"high"),12,TEXT,true);high.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);fixed(line,high,32,30,0);line.setContentDescription(weatherDay108(item.optString("date"))+", "+condition150(item.optString("symbol"))+", "+temp150(item,"low")+" – "+temp150(item,"high"));add(week,line,0);}add(result,week,5);
+   JSONArray days=j.optJSONArray("daily");
+   if(days!=null&&days.length()>0){
+    LinearLayout week=column();week.setPadding(dp(12),dp(8),dp(12),dp(8));week.setBackground(shape(0xff292b32,16));
+    LinearLayout legend=row();legend.setGravity(Gravity.CENTER_VERTICAL);weighted(legend,text("День",11,DIM,true),0);TextView cold=text("Мін.",11,DIM,true),warm=text("Макс.",11,DIM,true);cold.setGravity(Gravity.CENTER);warm.setGravity(Gravity.CENTER);fixed(legend,cold,46,24,4);fixed(legend,warm,46,24,4);add(week,legend,0);
+    int count=0;for(int i=0;i<days.length()&&count<7;i++){JSONObject item=days.optJSONObject(i);if(item==null)continue;String date=item.optString("date");try{if(LocalDate.parse(date).isBefore(LocalDate.now(Schedule.ZONE)))continue;}catch(Exception ignored){continue;}
+     if(count++>0){View divider=new View(this);divider.setBackgroundColor(surface(0xff383a40));week.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));}
+     LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(8),0,dp(8));line.setMinimumHeight(dp(56));
+     TextView icon=text(symbol150(item.optString("symbol")),23,TEXT,false);icon.setGravity(Gravity.CENTER);fixed(line,icon,32,36,0);
+     LinearLayout labels=column();add(labels,text(weatherDay108(date),14,TEXT,true),0);add(labels,text(weatherDate121(date)+" · "+condition150(item.optString("symbol")),11,DIM,false),3);weighted(line,labels,8);
+     TextView low=text(temp150(item,"low"),16,0xff9acbff,true),high=text(temp150(item,"high"),16,AMBER,true);low.setGravity(Gravity.CENTER);high.setGravity(Gravity.CENTER);fixed(line,low,46,36,4);fixed(line,high,46,36,4);
+     line.setContentDescription(weatherDay108(date)+", "+condition150(item.optString("symbol"))+", мінімум "+temp150(item,"low")+", максимум "+temp150(item,"high"));add(week,line,0);
+    }if(count>0)add(result,week,5);else add(result,text("Денні дані недоступні",12,DIM,false),5);
+    if(count>0&&count<7)add(result,text("Доступно днів прогнозу: "+count,11,DIM,false),4);
    }else add(result,text("Денні дані недоступні",12,DIM,false),5);
-   String sun=sunLabel150(j);if(!sun.isEmpty())add(result,text(sun,13,AMBER,true),10);long checked=j.optLong("checked",0);add(result,text((weatherPending150.contains(city)?"Оновлення… · ":weatherFailed113.contains(city)?"Не вдалося оновити · ":weatherStale150(j)?"Збережені дані · ":"Оновлено · ")+(checked>0?Instant.ofEpochSecond(checked).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")):"—"),11,DIM,false),8);add(result,text("MET Norway · CC BY 4.0. Мінімум і максимум за доступними прогнозними відліками.",11,DIM,false),5);add(result,action("Офіційні попередження УкрГМЦ ↗",()->openLink("https://www.meteo.gov.ua/ua/Meteorolohichni-poperedzhennya")),5);Motion.wire(result);Motion.enter(result,dp(4));
+   SunPanel121 sun=new SunPanel121();sun.update(j);add(result,sun,10);long checked=WeatherSync121.received(this,city)/1000;add(result,text((weatherPending150.contains(city)?"Оновлення… · ":weatherFailed113.contains(city)?"Не вдалося оновити · ":weatherStale150(j)?"Збережені дані · ":"Оновлено · ")+(checked>0?Instant.ofEpochSecond(checked).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm")):"—"),11,DIM,false),8);add(result,text("MET Norway · CC BY 4.0. Мінімум і максимум за доступними прогнозними відліками.",11,DIM,false),5);add(result,action("Офіційні попередження УкрГМЦ ↗",()->openLink("https://www.meteo.gov.ua/ua/Meteorolohichni-poperedzhennya")),5);Motion.wire(result);Motion.enter(result,dp(4));
   };requestWeather150(city,false,complete);draw[0].run();
  });}
 
- private String sunLabel150(JSONObject j){if(j==null)return "";JSONArray a=j.optJSONArray("sun");if(a==null)return "";Instant now=Instant.now();Instant earliest=null;String title="";for(int i=0;i<a.length();i++){JSONObject day=a.optJSONObject(i);if(day==null)continue;for(String k:new String[]{"sunrise","sunset"})try{Instant t=OffsetDateTime.parse(day.optString(k)).toInstant();if(t.isAfter(now)&&(earliest==null||t.isBefore(earliest))){earliest=t;title=k.equals("sunrise")?"До сходу сонця":"До заходу сонця";}}catch(Exception ignored){}}if(earliest==null)return "";return title+": "+ScheduleWindow.duration(Duration.between(now,earliest).toMillis())+" · "+earliest.atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));}
- private void updateSun150(JSONObject j){if(sunText150==null)return;String label=sunLabel150(j);setTextIfDifferent(sunText150,label.isEmpty()?"Немає даних для міста":label+(weatherStale150(j)?" · збережені дані":""));if(sunArc150!=null)sunArc150.update(j);}
+ private SunPanel121 homeSun121;
+ private Instant[] sunTimes121(JSONObject j){
+  Instant now=Instant.now(),rise=null,set=null,next=null;boolean nextRise=false;
+  JSONArray days=j==null?null:j.optJSONArray("sun");LocalDate today=LocalDate.now(Schedule.ZONE);
+  if(days!=null)for(int i=0;i<days.length();i++){JSONObject day=days.optJSONObject(i);if(day==null)continue;
+   for(String key:new String[]{"sunrise","sunset"})try{Instant t=OffsetDateTime.parse(day.optString(key)).toInstant();boolean r=key.equals("sunrise");if(t.atZone(Schedule.ZONE).toLocalDate().equals(today)){if(r)rise=t;else set=t;}if(t.isAfter(now)&&(next==null||t.isBefore(next))){next=t;nextRise=r;}}catch(Exception ignored){}
+  }
+  return new Instant[]{rise,set,next,nextRise?next:null};
+ }
+ private String clock121(Instant i){return i==null?"—":i.atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));}
+ private void updateSun150(JSONObject j){if(homeSun121!=null)homeSun121.update(j);}
  private SunArc150 sunArc150;
+ private final class SunPanel121 extends LinearLayout{
+  final TextView title,countdown,event,riseLabel,setLabel,note;final SunArc150 arc;JSONObject data;
+  final Runnable tick= new Runnable(){public void run(){if(isAttachedToWindow()){update(data);postDelayed(this,30000);}}};
+  SunPanel121(){super(MainActivity.this);setOrientation(VERTICAL);setPadding(dp(15),dp(14),dp(15),dp(14));setBackground(shape(PANEL,20));
+   add(this,text("Схід і захід сонця",14,TEXT,true),0);
+   LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);LinearLayout words=column();title=text("Дані про сонце",12,DIM,true);countdown=text("—",27,AMBER,true);add(words,title,0);add(words,countdown,2);weighted(head,words,0);
+   event=text("—",16,TEXT,true);event.setGravity(Gravity.CENTER);event.setPadding(dp(10),dp(8),dp(10),dp(8));event.setBackground(shape(0xff303137,12));head.addView(event,new LinearLayout.LayoutParams(-2,-2));add(this,head,10);
+   arc=new SunArc150();add(this,arc,4);arc.getLayoutParams().height=dp(100);
+   LinearLayout times=row();riseLabel=text("Схід  —",13,TEXT,true);setLabel=text("Захід  —",13,TEXT,true);setLabel.setGravity(Gravity.END);weighted(times,riseLabel,0);weighted(times,setLabel,0);add(this,times,2);
+   note=text("",11,DIM,false);add(this,note,7);
+  }
+  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();removeCallbacks(tick);postDelayed(tick,30000);}
+  @Override protected void onDetachedFromWindow(){removeCallbacks(tick);super.onDetachedFromWindow();}
+  void update(JSONObject value){
+   data=value;Instant[] t=sunTimes121(data);Instant next=t[2];boolean sunrise=t[3]!=null;setTextIfDifferent(title,next==null?"Час сонця недоступний":sunrise?"До сходу сонця":"До заходу сонця");
+   setTextIfDifferent(countdown,next==null?"—":ScheduleWindow.duration(Math.max(0,Duration.between(Instant.now(),next).toMillis())));
+   setTextIfDifferent(event,next==null?"—":(next.atZone(Schedule.ZONE).toLocalDate().isAfter(LocalDate.now(Schedule.ZONE))?"Завтра ":"")+clock121(next));
+   setTextIfDifferent(riseLabel,"Схід  "+clock121(t[0]));setTextIfDifferent(setLabel,"Захід  "+clock121(t[1]));
+   String detail="";if(t[0]!=null&&t[1]!=null&&t[1].isAfter(t[0]))detail="Світловий день: "+ScheduleWindow.duration(Duration.between(t[0],t[1]).toMillis());if(data!=null&&weatherStale150(data))detail+=(detail.isEmpty()?"":" · ")+"Збережені дані";setTextIfDifferent(note,detail);note.setVisibility(detail.isEmpty()?View.GONE:View.VISIBLE);
+   arc.update(t[0],t[1]);
+  }
+ }
  private final class SunArc150 extends View {
   final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   Instant rise,set;
   SunArc150(){super(MainActivity.this);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
-  void update(JSONObject data){
-   rise=null;set=null;JSONArray days=data==null?null:data.optJSONArray("sun");
-   LocalDate today=LocalDate.now(Schedule.ZONE);
-   if(days!=null)for(int i=0;i<days.length();i++){JSONObject day=days.optJSONObject(i);if(day==null)continue;try{Instant r=OffsetDateTime.parse(day.optString("sunrise")).toInstant(),s=OffsetDateTime.parse(day.optString("sunset")).toInstant();if(r.atZone(Schedule.ZONE).toLocalDate().equals(today)&&s.isAfter(r)){rise=r;set=s;break;}}catch(Exception ignored){}}
-   setVisibility(rise==null||set==null?View.GONE:View.VISIBLE);invalidate();
-  }
-  @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(rise==null||set==null)return;float left=dp(16),right=getWidth()-dp(16),bottom=getHeight()-dp(24),height=Math.max(1,bottom-dp(12));if(right<=left)return;double fraction=Math.max(0,Math.min(1,(double)Duration.between(rise,Instant.now()).toMillis()/Duration.between(rise,set).toMillis()));
-   paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(fg(DIM));canvas.drawLine(left,bottom,right,bottom,paint);
-   android.graphics.Path total=new android.graphics.Path(),past=new android.graphics.Path();total.moveTo(left,bottom);past.moveTo(left,bottom);
-   for(int i=1;i<=60;i++){double t=i/60.0;float x=left+(right-left)*(float)t,y=bottom-height*(float)Math.sin(Math.PI*t);total.lineTo(x,y);if(t<=fraction)past.lineTo(x,y);}
-   paint.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(5),dp(5)},0));canvas.drawPath(total,paint);paint.setPathEffect(null);paint.setColor(accent());canvas.drawPath(past,paint);
-   paint.setStyle(android.graphics.Paint.Style.FILL);if(Instant.now().isAfter(rise)&&Instant.now().isBefore(set))canvas.drawCircle(left+(right-left)*(float)fraction,bottom-height*(float)Math.sin(Math.PI*fraction),dp(7),paint);
-   paint.setTextSize(dp(12));paint.setColor(fg(DIM));DateTimeFormatter format=DateTimeFormatter.ofPattern("HH:mm");paint.setTextAlign(android.graphics.Paint.Align.LEFT);canvas.drawText(rise.atZone(Schedule.ZONE).format(format),left,bottom+dp(17),paint);paint.setTextAlign(android.graphics.Paint.Align.RIGHT);canvas.drawText(set.atZone(Schedule.ZONE).format(format),right,bottom+dp(17),paint);
+  void update(Instant r,Instant s){rise=r;set=s;setVisibility(r==null||s==null||!s.isAfter(r)?View.GONE:View.VISIBLE);invalidate();}
+  @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(rise==null||set==null||!set.isAfter(rise))return;float left=dp(12),right=getWidth()-dp(12),bottom=getHeight()-dp(13),height=Math.max(1,bottom-dp(15));if(right<=left||bottom<=dp(8))return;
+   Instant now=Instant.now();double fraction=Math.max(0,Math.min(1,(double)Duration.between(rise,now).toMillis()/Duration.between(rise,set).toMillis()));
+   android.graphics.Path total=new android.graphics.Path(),past=new android.graphics.Path(),fill=new android.graphics.Path();total.moveTo(left,bottom);past.moveTo(left,bottom);fill.moveTo(left,bottom);
+   for(int i=1;i<=80;i++){double t=i/80.0;float x=left+(right-left)*(float)t,y=bottom-height*(float)Math.sin(Math.PI*t);total.lineTo(x,y);if(t<fraction){past.lineTo(x,y);fill.lineTo(x,y);}}
+   float x=left+(right-left)*(float)fraction,y=bottom-height*(float)Math.sin(Math.PI*fraction);past.lineTo(x,y);fill.lineTo(x,y);fill.lineTo(x,bottom);fill.close();
+   paint.setStyle(android.graphics.Paint.Style.FILL);paint.setShader(new android.graphics.LinearGradient(0,dp(8),0,bottom,new int[]{0x42ffc45c,0x04ffc45c},null,android.graphics.Shader.TileMode.CLAMP));canvas.drawPath(fill,paint);paint.setShader(null);
+   paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);paint.setStrokeWidth(dp(2));paint.setColor(surface(0xff53545c));canvas.drawLine(left,bottom,right,bottom,paint);
+   paint.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(4),dp(5)},0));canvas.drawPath(total,paint);paint.setPathEffect(null);paint.setStrokeWidth(dp(2.5f));paint.setColor(AMBER);canvas.drawPath(past,paint);
+   paint.setStyle(android.graphics.Paint.Style.FILL);canvas.drawCircle(left,bottom,dp(3),paint);canvas.drawCircle(right,bottom,dp(3),paint);
+   if(now.isAfter(rise)&&now.isBefore(set)){paint.setColor(0x35ffc45c);canvas.drawCircle(x,y,dp(13),paint);paint.setColor(AMBER);canvas.drawCircle(x,y,dp(6),paint);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(1.5f));for(int i=0;i<8;i++){double a=i*Math.PI/4;canvas.drawLine(x+dp(9)*(float)Math.cos(a),y+dp(9)*(float)Math.sin(a),x+dp(11)*(float)Math.cos(a),y+dp(11)*(float)Math.sin(a),paint);}}
   }
  }
- private void sunCard150(){LinearLayout card=panel();add(card,text("Схід та захід сонця",15,TEXT,true),0);sunText150=text("",14,AMBER,true);add(card,sunText150,5);sunArc150=new SunArc150();card.addView(sunArc150,new LinearLayout.LayoutParams(-1,dp(100)));add(root,card,9);updateWeather150();}
+ private void sunCard150(){homeSun121=new SunPanel121();sunText150=homeSun121.countdown;sunArc150=homeSun121.arc;add(root,homeSun121,9);updateWeather150();}
  private void statsCard150(ZonedDateTime now){if(!"current".equals(Reliability.freshness(data,region,fetched,System.currentTimeMillis())))return;int[] cells=slots(now.toLocalDate());LinearLayout card=panel();add(card,text("Статистика за сьогодні",15,TEXT,true),0);add(card,text("Є: "+hoursLabel(ScheduleWindow.count(cells,Schedule.ON))+" · Немає: "+hoursLabel(ScheduleWindow.count(cells,Schedule.OFF)),14,TEXT,false),5);add(card,text("Можливо: "+hoursLabel(ScheduleWindow.count(cells,Schedule.MAYBE))+" · Невідомо: "+hoursLabel(ScheduleWindow.count(cells,Schedule.UNKNOWN)),12,DIM,false),4);add(root,card,9);}
  private void othersCard150(){if(addresses.length()<2)return;LinearLayout card=panel();add(card,text("Інші адреси",15,TEXT,true),0);ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int i:placeOrder()){if(i==selected)continue;JSONObject e=addresses.optJSONObject(i);if(e==null)continue;int[] cells=comparisonCells(e,now.toLocalDate());int state=cells[now.getHour()*2+now.getMinute()/30];LinearLayout line=row();weighted(line,text(placeName(e),14,TEXT,false),0);line.addView(text(shortState(state),12,color(state),true));line.setMinimumHeight(dp(44));line.setOnClickListener(v->{addressDetail=true;selectAddress(i);});add(card,line,3);}add(root,card,9);}
  private EditText decimal150(String hint,String value){EditText f=numberField(hint,0);f.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});f.setText(value);return f;}
