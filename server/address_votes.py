@@ -7,7 +7,9 @@ import secrets
 import sqlite3
 import time
 from contextlib import closing
-from address115 import canonical
+from settlements108 import Settlements
+AREAS={"kyiv":"м. Київ","kyiv-region":"Київська область","odesa":"Одеська область","dnipro":"Дніпропетровська область","cek":"Дніпропетровська область","vinnytsia-oe":"Вінницька область","volyn-oe":"Волинська область","zhytomyr-oe":"Житомирська область","zakarpattia-oe":"Закарпатська область","zaporizhzhia-oe":"Запорізька область","prykarpattia-oe":"Івано-Франківська область","kirovohrad-oe":"Кіровоградська область","lviv-oe":"Львівська область","mykolaiv-oe":"Миколаївська область","poltava-oe":"Полтавська область","rivne-oe":"Рівненська область","sumy-oe":"Сумська область","ternopil-oe":"Тернопільська область","kharkiv-oe":"Харківська область","khmelnytskyi-oe":"Хмельницька область","cherkasy-oe":"Черкаська область","chernivtsi-oe":"Чернівецька область","chernihiv-oe":"Чернігівська область","dtek-dem":"Донецька область","luhansk-leo":"Луганська область","kherson-oe":"Херсонська область"}
+
 
 TTL=90*86400
 GROUP=re.compile(r"GPV[0-9]{1,4}(?:\.[0-9]{1,2})?")
@@ -25,6 +27,14 @@ class AddressVotes:
             db.execute("CREATE INDEX IF NOT EXISTS vote_device ON votes(voter,updated)")
     def digest(self,value):
         return hmac.new(self.secret,value.encode(),hashlib.sha256).hexdigest()
+    def verified_key(self,catalog,region,city,street,house):
+        # Identical settlement names in an oblast must never merge into one building.
+        area=AREAS.get(region)
+        if not area or not isinstance(city,str) or not 1<=len(city)<=120:raise ValueError("Unknown settlement")
+        place=catalog.resolve(city,area)
+        if not place and region=="kyiv":place=catalog.resolve(city,"Київ")
+        if not place:raise ValueError("Ambiguous or unknown settlement")
+        return self.key(region,place["id"],street,house)
     def key(self,region,city,street,house):
         if not all(isinstance(x,str) and 0<len(x.strip())<=120 and not any(ord(c)<32 for c in x) for x in (region,city,street,house)):
             raise ValueError("Invalid address")

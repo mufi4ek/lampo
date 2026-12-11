@@ -209,7 +209,12 @@ async def address_vote(request):
         region=body.get("region")
         if not isinstance(region,str) or region not in OPS or region in ("crimea","sevastopol"):raise ValueError()
         votes=request.app["address_votes"]
-        key=votes.key(region,*[body.get(k,"") for k in ("city","street","house")])
+        try:
+            key=await asyncio.to_thread(votes.verified_key,Settlements(CACHE/"settlements.sqlite3"),region,*[body.get(k,"") for k in ("city","street","house")])
+        except (ValueError,OSError) as exc:
+            return reply({"error":"Населений пункт не підтверджено однозначно"},400)
+        except Exception:
+            return reply({"error":"Довідник населених пунктів недоступний"},503)
         action=body.get("action","read");group=body.get("group","")
         if not isinstance(action,str) or not isinstance(group,str):raise ValueError()
         identity=request.get("device_identity")

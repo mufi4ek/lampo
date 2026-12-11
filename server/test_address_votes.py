@@ -24,3 +24,11 @@ class AddressVotesTest(unittest.TestCase):
             self.assertIsNone(v.query(k,None,now=100+TTL+5)["total"])
             with self.assertRaises(PermissionError):v.query(k,None,"vote","GPV5.2")
             self.assertEqual(AddressVotes(Path(folder)/"votes.sqlite3").key("test","Тестове","вул. Тестова","12-А"),k)
+
+    def test_disambiguated_settlement(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            v=AddressVotes(Path(folder)/"votes.sqlite3")
+            c=SimpleNamespace(resolve=lambda city,area: {"id":"gn-123"} if city in ("Тестове","Testove") and area=="Київська область" else None)
+            self.assertEqual(v.verified_key(c,"kyiv-region","Тестове","вул. Тестова","12"),v.verified_key(c,"kyiv-region","Testove","вул. Тестова","12"))
+            with self.assertRaises(ValueError):v.verified_key(c,"kyiv-region","Неоднозначне","вул. Тестова","12")
