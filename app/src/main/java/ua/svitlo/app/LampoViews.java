@@ -75,6 +75,7 @@ final class LampoViews {
     case "phone":c.drawRoundRect(13,4,35,44,4,4,p);line(c,20,10,28,10);line(c,22,38,26,38);break;
     case "cloud":{android.graphics.Path q=new android.graphics.Path();q.moveTo(11,35);q.cubicTo(0,35,2,20,12,19);q.cubicTo(12,5,31,3,36,17);q.cubicTo(51,17,49,35,37,35);q.close();c.drawPath(q,p);path(c,16,25,22,31,32,21);break;}
     case "edit":path(c,8,33,8,40,15,40,40,15,33,8,8,33);line(c,28,13,35,20);line(c,8,33,15,40);break;
+    case "battery":c.drawRoundRect(4,12,39,36,5,5,p);path(c,40,19,44,19,44,29,40,29);path(c,24,16,16,25,23,25,20,32,30,22,23,22,24,16);break;
     case "plus":p.setStrokeWidth(3.3f);line(c,24,12,24,36);line(c,12,24,36,24);break;
     case "share":c.drawCircle(11,24,5,p);c.drawCircle(37,10,5,p);c.drawCircle(37,38,5,p);line(c,16,22,32,12);line(c,16,26,32,36);break;
     case "trash":path(c,13,15,15,42,33,42,35,15);line(c,8,12,40,12);path(c,18,12,18,6,30,6,30,12);line(c,21,21,21,34);line(c,27,21,27,34);break;
