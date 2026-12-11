@@ -34,7 +34,7 @@ final class Alerts {
   long interval=(Reliability.saver(c)?60:15)*MINUTE;JobInfo existing=jobs.getPendingJob(PERIODIC);if(existing==null||existing.getIntervalMillis()!=interval)jobs.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(interval).setPersisted(true).build());
   if(immediate&&jobs.getPendingJob(NOW)==null)jobs.schedule(new JobInfo.Builder(NOW,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
  }
- static Set<String> regions(Context c){Set<String> out=new LinkedHashSet<>();JSONArray saved=places(c);if(!Reliability.saver(c))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}for(JSONObject p:active(c))out.add(p.optString("region"));JSONObject selected=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));if(settings(c).getBoolean("ongoing",false)&&selected!=null)out.add(selected.optString("region"));if(settings(c).getBoolean("communityDiscrepancy",false)||settings(c).getBoolean("communityReminder",false))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}out.addAll(ScheduleWidget.regions(c));out.remove("");return out;}
+ static Set<String> regions(Context c){Set<String> out=new LinkedHashSet<>();JSONArray saved=places(c);if(!Reliability.saver(c))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}for(JSONObject p:active(c))out.add(p.optString("region"));JSONObject selected=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));if(settings(c).getBoolean("ongoing",true)&&selected!=null)out.add(selected.optString("region"));if(settings(c).getBoolean("communityDiscrepancy",false)||settings(c).getBoolean("communityReminder",false))for(int i=0;i<saved.length();i++){JSONObject a=saved.optJSONObject(i);if(a!=null)out.add(a.optString("region"));}out.addAll(ScheduleWidget.regions(c));out.remove("");return out;}
  static boolean quiet(JSONObject p){if(!p.optBoolean("quiet",false))return false;int start=p.optInt("quietStart",22),end=p.optInt("quietEnd",7),hour=ZonedDateTime.now(Schedule.ZONE).getHour();return start==end|| (start<end?hour>=start&&hour<end:hour>=start||hour<end);}
  static String channel(String id){String k=id.substring(id.lastIndexOf("|")+1);for(String kind:new String[]{"emergency","cancel","tomorrow","charge","test","restore","change","discrepancy","vote"})if(k.endsWith(kind))return CHANNEL+"_"+kind;return CHANNEL+"_before";}
  static int[] leads(JSONObject p,boolean restore){String key=restore?"restoreLeads":"notifyLeads";int fallback=ReminderRules.clamp(p.optInt(restore?"restoreMinutes":"notifyMinutes",restore?15:30),restore?15:30);ArrayList<Integer> values=new ArrayList<>();JSONArray a=p.optJSONArray(key);if(a!=null)for(int i=0;i<Math.min(a.length(),30);i++)values.add(a.optInt(i,0));return ReminderRules.normalize(values,fallback);}
@@ -50,7 +50,7 @@ final class Alerts {
  static long status(Context c){
   NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return Long.MAX_VALUE;
   JSONObject p=places(c).optJSONObject(settings(c).getInt("selectedAddress",-1));
-  if(!settings(c).getBoolean("ongoing",false)||p==null||!allowed(c)){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
+  if(!settings(c).getBoolean("ongoing",true)||p==null||!allowed(c)){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
   channels(c);String region=p.optString("region"),group=p.optString("group");JSONObject d=read(c,region);long fetched=cache(c).getLong("checked_"+region,0);
   try{JSONObject main=new JSONObject(settings(c).getString("data_"+region,"{}"));if(publication(main)>publication(d)||(publication(main)==publication(d)&&settings(c).getLong("fetched_"+region,0)>fetched)){d=main;fetched=settings(c).getLong("fetched_"+region,0);}}catch(Exception ignored){}
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);long clock=now.toInstant().toEpochMilli();
@@ -150,7 +150,7 @@ final class Alerts {
      if(due>0&&!quiet(p))reminder(c,p,kind,at,due);
      for(int lead:choices){long when=at-lead*MINUTE;if(when>now)next=Math.min(next,when);}
     }
-    if(kind.equals("before")&&p.optBoolean("notifyCharge",false)&&ReminderRules.charge(cells,i,Math.max(30,Math.min(720,p.optInt("chargeDuration",180))))){
+    if(kind.equals("before")&&p.optBoolean("notifyCharge",true)&&ReminderRules.charge(cells,i,Math.max(30,Math.min(720,p.optInt("chargeDuration",180))))){
      int lead=ReminderRules.clamp(p.optInt("chargeLead",60),60);long when=at-lead*MINUTE;
      if(when<=now&&!quiet(p))reminder(c,p,"charge",at,lead);else if(when>now)next=Math.min(next,when);
     }

@@ -13,7 +13,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
   if("test".equals(kind)){android.content.SharedPreferences p=PushSync.prefs(this);if(event.equals(p.getString("testNonce",""))&&System.currentTimeMillis()-p.getLong("testAt",0)<120000){p.edit().putLong("testReceived",System.currentTimeMillis()).apply();Alerts.sendOnce(this,"diagnostic|test","test|"+event,"Тест Firebase отримано","Серверне сповіщення доставлено до застосунку.");}return;}
   if(region==null||group==null)return;
   String setting;boolean defaultEnabled=true;
-  switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;case "cancel":setting="notifyCancel";break;case "tomorrow":setting="notifyTomorrow";break;case "charge":setting="notifyCharge";defaultEnabled=false;break;default:return;}
+  switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;case "cancel":setting="notifyCancel";break;case "tomorrow":setting="notifyTomorrow";break;case "charge":setting="notifyCharge";break;default:return;}
   for(JSONObject p:Alerts.active(this)){
    if(Alerts.quiet(p)||!region.equals(p.optString("region"))||!group.equals(p.optString("group"))||!p.optBoolean(setting,defaultEnabled))continue;
    String id=Alerts.key(p);
