@@ -31,9 +31,11 @@ final class Updates {
   worker.execute(()->{try{
    JSONObject j;HttpURLConnection c=connection(SITE+"/version.json");
    try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Large manifest");out.write(b,0,n);}j=new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
-   if(j.optLong("versionCode",0)<=code(a.getPackageManager().getPackageInfo(a.getPackageName(),0))){if(manual)toast(a,"Немає нової версії");return;}
+   if(j.optLong("versionCode",0)<=0)throw new IOException("Invalid manifest");
+   if(j.getLong("versionCode")<=code(a.getPackageManager().getPackageInfo(a.getPackageName(),0))){if(manual)toast(a,"Немає нової версії");return;}
    String version=j.getString("version"),url=j.getString("url"),hash=j.getString("sha256");long size=j.getLong("size"),versionCode=j.getLong("versionCode");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-fA-F0-9]{64}")||size<=0||size>MAX||!"/download/apk".equals(URI.create(url).getPath()))throw new IOException("Invalid manifest");
+   URI uri=URI.create(url);if(!"https".equals(uri.getScheme())||!"lampo-svit.pp.ua".equals(uri.getHost())||uri.getUserInfo()!=null||(uri.getPort()!=-1&&uri.getPort()!=443))throw new IOException("Wrong host");
    JSONObject notes=j.optJSONObject("changelog");String changelog=notes==null?"":notes.optString("uk");
    a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;a.updateOffer127(continuing?"Продовжити оновлення":"ЛампоСвіт "+version,"Версія "+version+" · build "+versionCode+" · "+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),changelog,continuing?"Продовжити":"Завантажити",()->{
     if(!a.getPackageManager().canRequestPackageInstalls()){a.updatePrompt126("Дозвіл на встановлення","Android потребує дозволу для встановлення оновлення з ЛампоСвіт. Після повернення продовжимо оновлення.","Надати дозвіл",()->{android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);p.edit().putBoolean("updatePermissionPending126",true).commit();try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception ex){p.edit().remove("updatePermissionPending126").apply();toast(a,"Не вдалося відкрити налаштування Android");}},"Скасувати",null);return;}

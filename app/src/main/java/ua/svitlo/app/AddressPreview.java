@@ -20,5 +20,10 @@ final class AddressPreview {
   if(end<96&&all[end]!=Schedule.UNKNOWN){int next=end+1;while(next<96&&all[next]==all[end])next++;rows.add(new Interval(end,next,all[end],false));}
   return rows;
  }
+ static List<Interval> cachedIntervals(int[] today,int[] tomorrow,int at,boolean allowActive){
+  List<Interval> normal=intervals(today,tomorrow,at,allowActive);if(!normal.isEmpty())return normal;
+  List<Interval> all=new ArrayList<>();for(int i=0;i<48;){int j=i+1;while(j<48&&today[j]==today[i])j++;if(today[i]!=Schedule.UNKNOWN)all.add(new Interval(i,j,today[i],false));i=j;}
+  if(all.size()<=3)return all;int nearest=0;while(nearest<all.size()-1&&all.get(nearest).end<=at)nearest++;int start=Math.max(0,Math.min(nearest-1,all.size()-3));return new ArrayList<>(all.subList(start,start+3));
+ }
  private AddressPreview(){}
 }
