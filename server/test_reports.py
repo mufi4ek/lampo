@@ -55,3 +55,16 @@ class ReportsTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class VoteHistory126Tests(unittest.TestCase):
+ def test_aggregate_only(self):
+  import tempfile
+  from pathlib import Path
+  with tempfile.TemporaryDirectory() as tmp:
+   r=Reports(Path(tmp)/"history.db",public_counts=True)
+   for i in range(3):r.record("kyiv","GPV1",format(i,"032x"),"on" if i<2 else "off",now=10000)
+   self.assertEqual(r.counts("kyiv","GPV1",now=10001)["history"],[])
+   rows=r.counts("kyiv","GPV1",now=10800)["history"]
+   self.assertEqual(rows,[{"from":9900,"to":10800,"on":2,"off":1}])
+   self.assertEqual(r.counts("kyiv","GPV2",now=10800)["history"],[])

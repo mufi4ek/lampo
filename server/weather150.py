@@ -59,7 +59,7 @@ def normalize(raw, now):
             felt=None
             if wind is not None and wind*3.6>=4.8 and temp<=10:
                 v=(wind*3.6)**0.16;felt=round(13.12+0.6215*temp-11.37*v+0.3965*temp*v,1)
-            rows.append(dict(time=ts.isoformat(),temp=temp,wind=wind,humidity=humidity,feels=felt,symbol=period.get("summary",{}).get("symbol_code",""),precip=numeric(period.get("details",{}).get("probability_of_precipitation")),rain=numeric(period.get("details",{}).get("precipitation_amount"))))
+            rows.append(dict(time=ts.isoformat(),temp=temp,wind=wind,windDirection=numeric(instant.get("wind_from_direction")),gust=numeric(instant.get("wind_speed_of_gust")),humidity=humidity,feels=felt,symbol=period.get("summary",{}).get("symbol_code",""),precip=numeric(period.get("details",{}).get("probability_of_precipitation")),rain=numeric(period.get("details",{}).get("precipitation_amount"))))
         except (KeyError,TypeError,ValueError):continue
     rows.sort(key=lambda x:x["time"])
     if not rows:raise ValueError("missing forecast")
@@ -68,7 +68,12 @@ def normalize(raw, now):
         day=(now.date()+timedelta(days=offset)).isoformat();samples=[r for r in rows if r["time"][:10]==day]
         if not samples:continue
         midday=min(samples,key=lambda r:abs(parse_time(r["time"]).hour-12))
-        daily.append(dict(date=day,low=min(r["temp"] for r in samples),high=max(r["temp"] for r in samples),symbol=midday["symbol"]))
+        speeds=[r["wind"] for r in samples if r["wind"] is not None and r["wind"]>=0]
+        gusts=[r["gust"] for r in samples if r["gust"] is not None and r["gust"]>=0]
+        directions=[math.radians(r["windDirection"]) for r in samples if r["windDirection"] is not None and 0<=r["windDirection"]<=360]
+        x=sum(math.cos(v) for v in directions); y=sum(math.sin(v) for v in directions)
+        direction=round(math.degrees(math.atan2(y,x))%360,1)%360 if directions and math.hypot(x,y)>0.01*len(directions) else None
+        daily.append(dict(date=day,low=min(r["temp"] for r in samples),high=max(r["temp"] for r in samples),symbol=midday["symbol"],wind=round(sum(speeds)/len(speeds),1) if speeds else None,windDirection=direction,gust=max(gusts) if gusts else None))
     current=min(rows,key=lambda x:abs((parse_time(x["time"])-now).total_seconds()))
     return dict(current=current,hourly=[r for r in rows if parse_time(r["time"])>=now-timedelta(minutes=30)][:24],daily=daily)
 class Weather:

@@ -28,10 +28,15 @@ class Reports:
             if "expires" not in {row[1] for row in db.execute("PRAGMA table_info(reports)")}:
                 db.execute("ALTER TABLE reports ADD COLUMN expires INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS report_expires ON reports(expires)")
+            db.execute("""CREATE TABLE IF NOT EXISTS report_history126 (
+                region TEXT NOT NULL, subgroup TEXT NOT NULL, bucket INTEGER NOT NULL,
+                voter TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(region,subgroup,bucket,voter))""")
+            db.execute("CREATE INDEX IF NOT EXISTS report_history126_expiry ON report_history126(bucket)")
 
     # LAMPO_INTERVAL_VOTES_V8
     def _clean(self, db, now):
         db.execute("DELETE FROM reports WHERE (expires>0 AND expires<=?) OR (expires=0 AND updated<=?)", (now,now-WINDOW))
+        db.execute("DELETE FROM report_history126 WHERE bucket<?",(now-48*3600,))
 
     def purge(self):
         with closing(sqlite3.connect(self.database)) as db,db:self._clean(db,int(time.time()))
@@ -53,6 +58,8 @@ class Reports:
                        ON CONFLICT(region,subgroup,voter) DO UPDATE SET
                        state=excluded.state, updated=excluded.updated, epoch=excluded.epoch, expires=excluded.expires""",
                        (region,group,voter,state,now,epoch,expires if expires is not None else now+WINDOW))
+            if self.public_counts:
+                db.execute("INSERT INTO report_history126 VALUES (?,?,?,?,?) ON CONFLICT(region,subgroup,bucket,voter) DO UPDATE SET state=excluded.state",(region,group,now//900*900,voter,state))
             return self._counts(db,region,group,voter,now=now)
 
     def clear(self, region, group, token, now=None, epoch="", expires=None):
@@ -64,6 +71,7 @@ class Reports:
             self._clean(db, now)
             self._interval(db,region,group,epoch,expires)
             db.execute("DELETE FROM reports WHERE region=? AND subgroup=? AND voter=?", (region,group,voter))
+            db.execute("DELETE FROM report_history126 WHERE region=? AND subgroup=? AND voter=? AND bucket=?",(region,group,voter,now//900*900))
             return self._counts(db,region,group,voter,now=now)
 
     def counts(self, region, group, now=None, epoch="", token=None, expires=None):
@@ -83,7 +91,12 @@ class Reports:
         fresh=dict(db.execute("SELECT state,COUNT(*) FROM reports WHERE region=? AND subgroup=? AND updated>? GROUP BY state",(region,group,now-600)))
         majority=max(counts,key=counts.get) if counts else ""
         trust="high" if total>=5 and agreement>=0.8 and fresh.get(majority,0)>=5 else "medium" if total>=3 and agreement>=0.67 else "low"
-        return {"myState":own[0] if own else "", "myUpdated":own[1] if own else None, "myExpiresAt":(own[2] or own[1]+WINDOW) if own else None, "trust":trust if total>=self.threshold else "insufficient",
+        history=[]
+        if self.public_counts:
+            # A completed 15-minute bucket needs at least three distinct voters; never expose identities or exact individual timestamps.
+            history=[{"from":b,"to":b+900,"on":on,"off":off} for b,on,off in db.execute("""SELECT bucket,SUM(state='on'),SUM(state='off') FROM report_history126
+                WHERE region=? AND subgroup=? AND bucket>=? AND bucket<? GROUP BY bucket HAVING COUNT(*)>=3 ORDER BY bucket DESC LIMIT 96""",(region,group,now-24*3600,now//900*900))]
+        return {"history":history,"myState":own[0] if own else "", "myUpdated":own[1] if own else None, "myExpiresAt":(own[2] or own[1]+WINDOW) if own else None, "trust":trust if total>=self.threshold else "insufficient",
                 "on":counts.get("on",0) if self.public_counts or total>=self.threshold else None,
                 "off":counts.get("off",0) if self.public_counts or total>=self.threshold else None,
                 "enough":total>=self.threshold,"windowMinutes":WINDOW//60,

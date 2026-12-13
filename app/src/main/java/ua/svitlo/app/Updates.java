@@ -25,7 +25,8 @@ final class Updates {
   if(!"https".equals(u.getScheme())||!"lampo-svit.pp.ua".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("Wrong host");
   HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(20000);return c;
  }
- static void check(Activity a,ExecutorService worker,boolean manual){
+ static boolean resume(MainActivity a,ExecutorService worker){android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);if(!p.getBoolean("updatePermissionPending126",false))return false;p.edit().remove("updatePermissionPending126").apply();if(a.getPackageManager().canRequestPackageInstalls()){check(a,worker,true);return true;}a.updatePrompt126("Оновлення призупинено","Дозвіл на встановлення не надано. Можна повторити перевірку пізніше.","Перевірити оновлення",()->check(a,worker,true),"Закрити",null);return true;}
+ static void check(MainActivity a,ExecutorService worker,boolean manual){
   worker.execute(()->{try{
    JSONObject j;HttpURLConnection c=connection(SITE+"/version.json");
    try{if(c.getResponseCode()!=200)throw new IOException("HTTP");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Large manifest");out.write(b,0,n);}j=new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
@@ -33,21 +34,21 @@ final class Updates {
    String version=j.getString("version"),url=j.getString("url"),hash=j.getString("sha256");long size=j.getLong("size"),versionCode=j.getLong("versionCode");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-fA-F0-9]{64}")||size<=0||size>MAX||!"/download/apk".equals(URI.create(url).getPath()))throw new IOException("Invalid manifest");
    JSONObject notes=j.optJSONObject("changelog");String changelog=notes==null?"":notes.optString("uk");
-   a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;new AlertDialog.Builder(a).setTitle("ЛампоСвіт "+version).setMessage(changelog+"\n"+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0)).setNegativeButton("Пізніше",null).setPositiveButton("Завантажити",(d,w)->{
-    if(!a.getPackageManager().canRequestPackageInstalls()){new AlertDialog.Builder(a).setTitle("Дозвіл на встановлення").setMessage("Android потребує дозволу для встановлення оновлень із цього застосунку. Після надання дозволу повтори перевірку.").setNegativeButton("Скасувати",null).setPositiveButton("Налаштування",(x,y)->a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())))).show();return;}
-    if(Reliability.dataSaver(a)&&Reliability.metered(a)){new AlertDialog.Builder(a).setTitle("Економія трафіку").setMessage("Великі оновлення завантажуються через Wi-Fi. Підключись до Wi-Fi або вимкни економію трафіку.").setPositiveButton("OK",null).show();return;}download(a,worker,url,hash,size,versionCode);
-   }).show();});
+   a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;a.updatePrompt126("ЛампоСвіт "+version,changelog+"\n"+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),"Завантажити",()->{
+    if(!a.getPackageManager().canRequestPackageInstalls()){a.updatePrompt126("Дозвіл на встановлення","Android потребує дозволу для встановлення оновлення з ЛампоСвіт. Після повернення продовжимо оновлення.","Надати дозвіл",()->{android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);p.edit().putBoolean("updatePermissionPending126",true).commit();try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception ex){p.edit().remove("updatePermissionPending126").apply();toast(a,"Не вдалося відкрити налаштування Android");}},"Скасувати",null);return;}
+    if(Reliability.dataSaver(a)&&Reliability.metered(a)){a.updatePrompt126("Економія трафіку","Великі оновлення завантажуються через Wi-Fi. Підключись до Wi-Fi або вимкни економію трафіку.","Зрозуміло",null,null,null);return;}download(a,worker,url,hash,size,versionCode);
+   },"Пізніше",null);});
   }catch(Exception e){if(manual)toast(a,"Не вдалося перевірити оновлення");}});
  }
  private static void toast(Activity a,String text){a.runOnUiThread(()->{if(!a.isDestroyed())Toast.makeText(a,text,Toast.LENGTH_LONG).show();});}
  private static final java.util.concurrent.atomic.AtomicBoolean DOWNLOADING=new java.util.concurrent.atomic.AtomicBoolean(false);
- private static void download(Activity a,ExecutorService worker,String url,String expected,long size,long version){
+ private static void download(MainActivity a,ExecutorService worker,String url,String expected,long size,long version){
   if(!DOWNLOADING.compareAndSet(false,true)){toast(a,"Оновлення вже завантажується");return;}
   java.util.concurrent.atomic.AtomicBoolean canceled=new java.util.concurrent.atomic.AtomicBoolean(false);
   android.widget.LinearLayout layout=new android.widget.LinearLayout(a);layout.setOrientation(android.widget.LinearLayout.VERTICAL);int dp=(int)(20*a.getResources().getDisplayMetrics().density);layout.setPadding(dp,dp,dp,dp);
   android.widget.TextView label=new android.widget.TextView(a);label.setText("Підготовка…");layout.addView(label);
   android.widget.ProgressBar bar=new android.widget.ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(1000);layout.addView(bar,new android.widget.LinearLayout.LayoutParams(-1,-2));
-  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Оновлення ЛампоСвіт").setView(layout).setNegativeButton("Скасувати",(d,w)->canceled.set(true)).create();dialog.setOnCancelListener(d->canceled.set(true));dialog.show();
+  java.util.concurrent.atomic.AtomicBoolean finished=new java.util.concurrent.atomic.AtomicBoolean(false);Dialog dialog=a.updateProgress126("Оновлення ЛампоСвіт",layout,()->canceled.set(true));dialog.setOnDismissListener(d->{if(!finished.get())canceled.set(true);});
   worker.execute(()->{File dir=new File(a.getCacheDir(),"updates"),file=new File(dir,"lampo.apk"),part=new File(dir,"lampo.part");boolean verified=false;
    try{
     if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache");
@@ -63,10 +64,11 @@ final class Updates {
     if(candidate==null||!a.getPackageName().equals(candidate.packageName)||code(candidate)!=version||code(candidate)<=code(installed))throw new IOException("Package/version");
     if(!signatures(installed).equals(signatures(candidate))||signatures(candidate).isEmpty())throw new IOException("Signature");
     if(canceled.get())throw new InterruptedIOException();verified=true;
-    a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;dialog.dismiss();if(canceled.get())return;try{Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);Intent install=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);a.startActivity(install);}catch(Exception e){toast(a,"Не вдалося відкрити інсталятор");}});
-   }catch(Exception e){a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;dialog.dismiss();if(!canceled.get())new AlertDialog.Builder(a).setTitle("Оновлення не завантажено").setMessage("Файл не пройшов перевірку або з’єднання перервано. Неповний файл видалено.").setNegativeButton("Закрити",null).setPositiveButton("Повторити",(d,w)->download(a,worker,url,expected,size,version)).show();});}
+    a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;finished.set(true);dialog.dismiss();if(canceled.get())return;try{Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);Intent install=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);a.startActivity(install);}catch(Exception e){toast(a,"Не вдалося відкрити інсталятор");}});
+    }catch(Exception e){String reason=error126(e);a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;finished.set(true);dialog.dismiss();if(!canceled.get())a.updatePrompt126("Оновлення не завантажено",reason+" Неповний файл видалено.","Повторити",()->check(a,worker,true),"Закрити",null);});}
    finally{part.delete();if(!verified)file.delete();DOWNLOADING.set(false);}
   });
  }
+ private static String error126(Exception e){String code=e.getMessage();if("Hash".equals(code))return "Не збігається розмір або SHA-256 APK.";if("Size".equals(code))return "Файл більший за заявлений розмір.";if("Signature".equals(code))return "Підпис APK не відповідає встановленому застосунку.";if("Package/version".equals(code))return "Неправильний пакет або номер збірки.";if(code!=null&&code.matches("HTTP [0-9]{3}"))return "Сервер повернув "+code+".";if("Cache".equals(code)||"Rename".equals(code))return "Не вдалося зберегти файл.";return "З’єднання перервано або файл не пройшов перевірку.";}
  private static Set<String> signatures(PackageInfo p){Set<String> out=new HashSet<>();Signature[] sig=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;if(sig!=null)for(Signature s:sig)out.add(s.toCharsString());return out;}
 }

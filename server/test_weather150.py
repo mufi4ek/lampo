@@ -10,7 +10,17 @@ class WeatherTests(unittest.TestCase):
   self.assertEqual(result["current"]["temp"],1)
   self.assertEqual(result["daily"][0]["high"],3)
   self.assertIsNone(result["current"]["precip"])
+  self.assertEqual(result["daily"][0]["wind"],4)
+  self.assertIsNone(result["daily"][0]["gust"])
+  self.assertIsNone(result["daily"][0]["windDirection"])
   self.assertLess(result["current"]["feels"],1)
+ def test_wind_direction_and_gust(self):
+  now=datetime(2026,12,10,10,tzinfo=ZONE)
+  def row(t,s,d,g):return {"time":t.isoformat(),"data":{"instant":{"details":{"air_temperature":1,"wind_speed":s,"wind_from_direction":d,"wind_speed_of_gust":g}}}}
+  daily=normalize({"properties":{"timeseries":[row(now,2,350,6),row(now+timedelta(hours=1),6,10,9)]}},now)["daily"][0]
+  self.assertEqual(daily["wind"],4)
+  self.assertEqual(daily["gust"],9)
+  self.assertEqual(daily["windDirection"],0)
  def test_missing(self):
   with self.assertRaises(ValueError):normalize({},datetime.now(ZONE))
 
