@@ -62,6 +62,7 @@ jobs:
           trap 'rm -f "$LAMPO_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$LAMPO_KEYSTORE_PATH"
           for attempt in 1 2 3; do
+            if [ "$attempt" -eq 1 ]; then export LAMPO_CENTRAL_MIRROR=1; else export LAMPO_CENTRAL_MIRROR=0; fi
             if gradle --no-daemon :app:assembleRelease :app:bundleRelease; then break; fi
             test "$attempt" -lt 3 || exit 1
             sleep $((attempt * 20))

@@ -1,4 +1,19 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+ repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+ repositories {
+  google()
+  // The Google Cloud Storage mirror serves the original Maven Central artifacts.
+  // Limit the mirror to the dependency family affected by HTTP 429.
+  if (System.getenv('LAMPO_CENTRAL_MIRROR') == '1') {
+   maven {
+    name = 'CentralCoroutinesMirror'
+    url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+    content { includeGroup('org.jetbrains.kotlinx') }
+   }
+  }
+  mavenCentral()
+ }
+}
 rootProject.name = 'Lampo'
 include ':app'
