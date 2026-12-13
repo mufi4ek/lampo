@@ -25,20 +25,21 @@ final class Updates {
   if(!"https".equals(u.getScheme())||!"lampo-svit.pp.ua".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("Wrong host");
   HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(20000);return c;
  }
- static boolean resume(MainActivity a,ExecutorService worker){android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);if(!p.getBoolean("updatePermissionPending126",false))return false;p.edit().remove("updatePermissionPending126").apply();if(a.getPackageManager().canRequestPackageInstalls()){check(a,worker,true);return true;}a.updatePrompt126("Оновлення призупинено","Дозвіл на встановлення не надано. Можна повторити перевірку пізніше.","Перевірити оновлення",()->check(a,worker,true),"Закрити",null);return true;}
- static void check(MainActivity a,ExecutorService worker,boolean manual){
+ static boolean resume(MainActivity a,ExecutorService worker){android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);if(!p.getBoolean("updatePermissionPending126",false))return false;p.edit().remove("updatePermissionPending126").apply();if(a.getPackageManager().canRequestPackageInstalls()){check(a,worker,true,true);return true;}a.updatePrompt126("Оновлення призупинено","Дозвіл на встановлення не надано. Можна повторити перевірку пізніше.","Перевірити оновлення",()->check(a,worker,true),"Закрити",null);return true;}
+ static void check(MainActivity a,ExecutorService worker,boolean manual){check(a,worker,manual,false);}
+ private static void check(MainActivity a,ExecutorService worker,boolean manual,boolean continuing){
   worker.execute(()->{try{
    JSONObject j;HttpURLConnection c=connection(SITE+"/version.json");
-   try{if(c.getResponseCode()!=200)throw new IOException("HTTP");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Large manifest");out.write(b,0,n);}j=new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
+   try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Large manifest");out.write(b,0,n);}j=new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
    if(j.optLong("versionCode",0)<=code(a.getPackageManager().getPackageInfo(a.getPackageName(),0))){if(manual)toast(a,"Немає нової версії");return;}
    String version=j.getString("version"),url=j.getString("url"),hash=j.getString("sha256");long size=j.getLong("size"),versionCode=j.getLong("versionCode");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-fA-F0-9]{64}")||size<=0||size>MAX||!"/download/apk".equals(URI.create(url).getPath()))throw new IOException("Invalid manifest");
    JSONObject notes=j.optJSONObject("changelog");String changelog=notes==null?"":notes.optString("uk");
-   a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;a.updatePrompt126("ЛампоСвіт "+version,changelog+"\n"+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),"Завантажити",()->{
+   a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;a.updateOffer127(continuing?"Продовжити оновлення":"ЛампоСвіт "+version,"Версія "+version+" · build "+versionCode+" · "+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),changelog,continuing?"Продовжити":"Завантажити",()->{
     if(!a.getPackageManager().canRequestPackageInstalls()){a.updatePrompt126("Дозвіл на встановлення","Android потребує дозволу для встановлення оновлення з ЛампоСвіт. Після повернення продовжимо оновлення.","Надати дозвіл",()->{android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);p.edit().putBoolean("updatePermissionPending126",true).commit();try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception ex){p.edit().remove("updatePermissionPending126").apply();toast(a,"Не вдалося відкрити налаштування Android");}},"Скасувати",null);return;}
     if(Reliability.dataSaver(a)&&Reliability.metered(a)){a.updatePrompt126("Економія трафіку","Великі оновлення завантажуються через Wi-Fi. Підключись до Wi-Fi або вимкни економію трафіку.","Зрозуміло",null,null,null);return;}download(a,worker,url,hash,size,versionCode);
-   },"Пізніше",null);});
-  }catch(Exception e){if(manual)toast(a,"Не вдалося перевірити оновлення");}});
+   });});
+  }catch(Exception e){if(manual)a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())a.updatePrompt126("Не вдалося перевірити оновлення","Перевір інтернет і повтори спробу. "+error126(e),"Повторити",()->check(a,worker,true,continuing),"Закрити",null);});}});
  }
  private static void toast(Activity a,String text){a.runOnUiThread(()->{if(!a.isDestroyed())Toast.makeText(a,text,Toast.LENGTH_LONG).show();});}
  private static final java.util.concurrent.atomic.AtomicBoolean DOWNLOADING=new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -69,6 +70,6 @@ final class Updates {
    finally{part.delete();if(!verified)file.delete();DOWNLOADING.set(false);}
   });
  }
- private static String error126(Exception e){String code=e.getMessage();if("Hash".equals(code))return "Не збігається розмір або SHA-256 APK.";if("Size".equals(code))return "Файл більший за заявлений розмір.";if("Signature".equals(code))return "Підпис APK не відповідає встановленому застосунку.";if("Package/version".equals(code))return "Неправильний пакет або номер збірки.";if(code!=null&&code.matches("HTTP [0-9]{3}"))return "Сервер повернув "+code+".";if("Cache".equals(code)||"Rename".equals(code))return "Не вдалося зберегти файл.";return "З’єднання перервано або файл не пройшов перевірку.";}
+ private static String error126(Exception e){String code=e.getMessage();if("Invalid manifest".equals(code)||"Large manifest".equals(code))return "Некоректні дані версії на сервері.";if("Wrong host".equals(code))return "Неприпустима адреса файлу оновлення.";if("Hash".equals(code))return "Не збігається розмір або SHA-256 APK.";if("Size".equals(code))return "Файл більший за заявлений розмір.";if("Signature".equals(code))return "Підпис APK не відповідає встановленому застосунку.";if("Package/version".equals(code))return "Неправильний пакет або номер збірки.";if(code!=null&&code.matches("HTTP [0-9]{3}"))return "Сервер повернув "+code+".";if("Cache".equals(code)||"Rename".equals(code))return "Не вдалося зберегти файл.";return "З’єднання перервано або файл не пройшов перевірку.";}
  private static Set<String> signatures(PackageInfo p){Set<String> out=new HashSet<>();Signature[] sig=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;if(sig!=null)for(Signature s:sig)out.add(s.toCharsString());return out;}
 }
