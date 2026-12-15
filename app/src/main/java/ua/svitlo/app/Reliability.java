@@ -30,6 +30,8 @@ final class Reliability {
   String t=Alerts.notice(data).toLowerCase(Locale.ROOT);
   return (t.contains("аварійн")||t.contains("екстрен"))&&t.contains("графік")&&(t.contains("не діють")||t.contains("скасовано")||t.contains("не застосовуються")||t.contains("призупинено"))&&!t.matches("(?s).*(за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован).*");
  }
+ static boolean showSaved131(JSONObject data,String region,int[] today){return data!=null&&region.equals(data.optString("regionId"))&&Alerts.publication(data)>0&&ScheduleWindow.hasData(today);}
+ static boolean unverified131(Context c,String freshness){return !"current".equals(freshness)||!validatedInternet127(c);}
  static String freshness(JSONObject data,String region,long checked,long now){
   if(data==null||!region.equals(data.optString("regionId"))||Alerts.publication(data)<=0)return "missing";
   if(suspended(data)&&Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000)return "suspended";

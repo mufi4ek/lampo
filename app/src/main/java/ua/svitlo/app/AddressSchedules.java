@@ -21,7 +21,7 @@ final class AddressSchedules {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final Map<String,Long> attempts=new HashMap<>();private volatile boolean running=false;
  void refresh(Context c,JSONArray places,String selected,boolean manual,Runnable done){
-  if(running||worker.isShutdown()||!Reliability.online(c))return;
+  if(running||worker.isShutdown()||!Reliability.validatedInternet127(c))return;
   Set<String> regions=new LinkedHashSet<>();
   for(int i=0;i<places.length();i++){JSONObject p=places.optJSONObject(i);if(p!=null){String r=p.optString("region");if(!r.equals(selected)&&Arrays.asList(RegionCatalog.REGION_IDS).contains(r))regions.add(r);}}
   long now=System.currentTimeMillis();List<String> pending=new ArrayList<>();
