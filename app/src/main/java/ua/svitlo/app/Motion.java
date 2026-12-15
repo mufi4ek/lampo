@@ -12,7 +12,8 @@ import android.widget.HorizontalScrollView;
 
 final class Motion {
  static boolean enabled(Context c){return ValueAnimator.areAnimatorsEnabled()&&!Reliability.saver(c)&&!Alerts.settings(c).getString("homeMode","compact").equals("simple");}
- static android.view.animation.Interpolator navigationCurve(){return new android.view.animation.PathInterpolator(.22f,0f,.18f,1f);}
+ private static final android.view.animation.Interpolator NAVIGATION=new android.view.animation.PathInterpolator(.22f,0f,.18f,1f);
+ static android.view.animation.Interpolator navigationCurve(){return NAVIGATION;}
  static void enter(View v,float offset){v.animate().cancel();if(!enabled(v.getContext())){v.setAlpha(1);v.setTranslationY(0);return;}v.setAlpha(.93f);v.setTranslationY(offset);v.animate().alpha(1).translationY(0).setDuration(240).setInterpolator(navigationCurve()).start();}
  static void refresh(View v){if(!enabled(v.getContext()))return;v.animate().cancel();v.setAlpha(.96f);v.animate().alpha(1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();}
  static void expand(ViewGroup root){if(!enabled(root.getContext())||!root.isLaidOut())return;TransitionSet t=new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER);t.addTransition(new ChangeBounds());t.addTransition(new Fade());t.setDuration(240);t.setInterpolator(new DecelerateInterpolator(1.5f));TransitionManager.beginDelayedTransition(root,t);}
@@ -50,15 +51,18 @@ final class Motion {
    }
   });
  }
- static void press(View v){
+ static void press(View v){press(v,enabled(v.getContext()));}
+ private static void press(View v,boolean animate){
   if(v.getTag()==SHEET_HANDLE)return;
   if((!v.isClickable()&&!v.isLongClickable())||v instanceof EditText||v instanceof ScrollView||v instanceof HorizontalScrollView)return;
   v.setHapticFeedbackEnabled(true);
   if(v.getForeground()==null){android.graphics.drawable.GradientDrawable mask=new android.graphics.drawable.GradientDrawable();mask.setColor(0xffffffff);mask.setCornerRadius(v.getResources().getDisplayMetrics().density*14);v.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x20ffffff),null,mask));}
-  if(!enabled(v.getContext())){v.setStateListAnimator(null);v.setScaleX(1f);v.setScaleY(1f);return;}
+  if(!animate){v.setStateListAnimator(null);v.setScaleX(1f);v.setScaleY(1f);return;}
+  if(v.getStateListAnimator()!=null)return;
   StateListAnimator states=new StateListAnimator();states.addState(new int[]{android.R.attr.state_pressed,android.R.attr.state_enabled},scale(v,.955f,120));states.addState(new int[]{},scale(v,1f,260));v.setStateListAnimator(states);states.jumpToCurrentState();
  }
  private static Animator scale(View v,float scale,long time){ObjectAnimator a=ObjectAnimator.ofPropertyValuesHolder(v,PropertyValuesHolder.ofFloat(View.SCALE_X,scale),PropertyValuesHolder.ofFloat(View.SCALE_Y,scale));a.setDuration(time);a.setInterpolator(navigationCurve());return a;}
- static void wire(View v){press(v);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)wire(g.getChildAt(i));}}
+ static void wire(View v){wire(v,enabled(v.getContext()));}
+ private static void wire(View v,boolean animate){press(v,animate);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)wire(g.getChildAt(i),animate);}}
  private Motion(){}
 }
