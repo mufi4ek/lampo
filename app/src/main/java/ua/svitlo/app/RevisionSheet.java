@@ -11,7 +11,8 @@ final class RevisionSheet {
  private final MainActivity a;
  private String key;
  private int days=7,limit=10;
- RevisionSheet(MainActivity activity){a=activity;JSONObject p=a.calculatorAddresses().optJSONObject(a.calculatorSelected());key=p==null?"":Alerts.key(p);}
+ RevisionSheet(MainActivity activity){this(activity,null);}
+ RevisionSheet(MainActivity activity,String selectedKey){a=activity;JSONObject p=a.calculatorAddresses().optJSONObject(a.calculatorSelected());key=selectedKey!=null?selectedKey:p==null?"":Alerts.key(p);}
  private JSONObject selected(){
   JSONArray addresses=a.calculatorAddresses();for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null&&key.equals(Alerts.key(p)))return p;}return null;
  }
