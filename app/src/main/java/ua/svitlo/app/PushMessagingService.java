@@ -27,7 +27,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
      Alerts.reminder(this,p,kind,at,due);
     }catch(NumberFormatException ignored){}continue;
    }
-   Alerts.sendOnce(this,id+"|"+kind,id+"|"+kind+"|"+event,title,Alerts.label(p)+" · "+body);
+   Alerts.sendOnce(this,id+"|"+kind,id+"|"+kind+"|"+event,title,Alerts.notificationLabel(p)+"\n"+body);
   }
  }
 }

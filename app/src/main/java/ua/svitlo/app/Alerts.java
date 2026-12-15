@@ -113,12 +113,14 @@ final class Alerts {
  }
  static void post(Context c,String id,String title,String body){
   if(!channelAllowed(c,id))return;NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return;
-  PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  Intent intent=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);int separator=id.lastIndexOf("|");if(separator>0){String addressKey=id.substring(0,separator);if(addressKey.indexOf("|")>=0){intent.setAction("ua.lampa.app.ADDRESS_ALERT_OPEN").setData(android.net.Uri.parse("lampo-alert://open/"+hash(addressKey))).putExtra("addressKey",addressKey);}}
+  PendingIntent open=PendingIntent.getActivity(c,0,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification note=new Notification.Builder(c,channel(id)).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
   n.notify(id,id.hashCode(),note);NotificationLog.add(c,channel(id).substring(CHANNEL.length()+1),title,body);
  }
  static synchronized boolean once(Context c,String event){SharedPreferences p=cache(c);String k="sent_"+event;if(!allowed(c)||p.contains(k))return false;p.edit().putLong(k,System.currentTimeMillis()).apply();return true;}
  static void clean(Context c){SharedPreferences p=cache(c);SharedPreferences.Editor e=p.edit();long cutoff=System.currentTimeMillis()-4*24*60*MINUTE;for(Map.Entry<String,?> entry:p.getAll().entrySet())if(entry.getKey().startsWith("sent_")&&entry.getValue() instanceof Long&&(Long)entry.getValue()<cutoff)e.remove(entry.getKey());e.apply();}
+ static String notificationLabel(JSONObject p){String name=p.optString("name","").trim();if(name.isEmpty())name=p.optString("address","").trim();if(name.isEmpty())name="Адреса";return name+" · черга "+p.optString("group").replace("GPV","");}
  static String label(JSONObject p){return (p.optString("name","").trim().isEmpty()?p.optString("address"):p.optString("name"))+" · "+p.optString("group").replace("GPV","");}
  static boolean differentFuture(JSONObject old,JSONObject next,String group){
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(next,date,group);for(int i=day==0?now.getHour()*2+now.getMinute()/30:0;i<48;i++)if(a[i]!=Schedule.UNKNOWN&&b[i]!=Schedule.UNKNOWN&&a[i]!=b[i])return true;}return false;
@@ -137,14 +139,14 @@ final class Alerts {
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
    boolean combinedChange=false;
    if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&!quiet(place)&&place.optBoolean("notifyChanges",true)&&publication(old)>0){
-    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<String> changes=new ArrayList<>();
-    for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int from=day==0?now.getHour()*2+now.getMinute()/30:0;String change=ScheduleChanges150.describe(slots(old,date,group),slots(d,date,group),from);if(!change.isEmpty())changes.add(date.format(DateTimeFormatter.ofPattern("dd.MM"))+" · "+change);}
-    if(!changes.isEmpty()){combinedChange=true;sendOnce(c,id+"|change",id+"|change|"+publication(d),"Графік змінився",label(place)+"\n"+String.join("\n",changes));}
+    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<ScheduleChanges150.Change> changes=new ArrayList<>();ArrayList<String> dates=new ArrayList<>();
+    for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int from=day==0?now.getHour()*2+now.getMinute()/30:0;ScheduleChanges150.Change change=ScheduleChanges150.compare(slots(old,date,group),slots(d,date,group),from);if(change!=null){changes.add(change);dates.add(date.format(DateTimeFormatter.ofPattern("dd.MM")));}}
+    if(!changes.isEmpty()){combinedChange=true;String title=changes.size()==1?changes.get(0).title:ScheduleChanges150.GENERIC;ArrayList<String> blocks=new ArrayList<>();for(int i=0;i<changes.size();i++)blocks.add(dates.get(i)+"\n"+(changes.size()==1?changes.get(i).body:changes.get(i).details));sendOnce(c,id+"|change",id+"|change|"+publication(d),title,notificationLabel(place)+"\n"+String.join("\n\n",blocks));}
    }
    if(!Reliability.suspended(d)&&!Reliability.suspended(old)&&valid(old,region)&&!quiet(place)){
     ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);LocalDate tomorrow=now.toLocalDate().plusDays(1);
     if(place.optBoolean("notifyTomorrow",true)&&!ReminderRules.published(slots(old,tomorrow,group))&&ReminderRules.published(slots(d,tomorrow,group)))sendOnce(c,id+"|tomorrow",id+"|tomorrow|"+tomorrow,"Графік на завтра опубліковано",label(place)+" · "+tomorrow.format(DateTimeFormatter.ofPattern("dd.MM")));
-    if(place.optBoolean("notifyCancel",true)&&!combinedChange)for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано за графіком",label(place)+" · "+date.format(DateTimeFormatter.ofPattern("dd.MM"))+" "+Schedule.time(i)+"–"+Schedule.time(j));}i=j;}}
+    if(place.optBoolean("notifyCancel",true)&&!combinedChange)for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано",notificationLabel(place)+"\n"+date.format(DateTimeFormatter.ofPattern("dd.MM"))+"\nСвітло за графіком: "+ScheduleChanges150.range(i,j));}i=j;}}
    }
    String text=notice(d);
    if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&emergency(text))sendOnce(c,id+"|emergency",id+"|emergency|"+noticeEvent(text),"Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");

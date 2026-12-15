@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime,timedelta
 from normalize import KYIV,STAMP
-from push import leads,clean_pref,events,describe_change
+from push import leads,clean_pref,events,describe_change,compare_change
 
 NOW=datetime(2026,12,8,10,0,tzinfo=KYIV)
 GROUP="GPV5.2"
@@ -54,11 +54,42 @@ class Push085Tests(unittest.TestCase):
         self.assertIn("продовжено",summary)
         self.assertIn("14:00–16:00",summary)
         self.assertIn("14:00–18:00",summary)
-        self.assertIn("+120",summary)
+        self.assertIn("За графіком менше світла на 2 год",summary)
         self.assertIn("перенесено",describe_change(a,"1"*30+"2"*4+"1"*14,0))
         self.assertEqual(describe_change(a,"0"*48,0),"")
         self.assertEqual(describe_change(a,b,36),"")
         result=list(events(data("1"*48),data(a),prefs(changes=True,cancel=True),NOW))
         self.assertIn("change",[x[0] for x in result])
         self.assertNotIn("cancel",[x[0] for x in result])
-        self.assertIn("скасовано",next(x[3] for x in result if x[0]=="change"))
+        self.assertEqual("Відключення скасовано",next(x[2] for x in result if x[0]=="change"))
+        self.assertIn("Світло за графіком:",next(x[3] for x in result if x[0]=="change"))
+
+    def test_readable_notification_cases(self):
+        def cells(a,b):return "1"*a+"2"*(b-a)+"1"*(48-b)
+        cases=[
+            (cells(28,32),cells(28,36),"Відключення продовжено","Було: 14:00–16:00\nСтало: 14:00–18:00\nЗа графіком менше світла на 2 год"),
+            (cells(28,36),cells(28,32),"Відключення скорочено","Було: 14:00–18:00\nСтало: 14:00–16:00\nЗа графіком більше світла на 2 год"),
+            (cells(28,32),cells(30,34),"Відключення перенесено","Було: 14:00–16:00\nСтало: 15:00–17:00"),
+            (cells(46,48),"1"*48,"Відключення скасовано","Світло за графіком: 23:00–00:00\nЗа графіком більше світла на 1 год"),
+            ("1"*48,cells(20,23),"Додано відключення","Без світла за графіком: 10:00–11:30\nЗа графіком менше світла на 1 год 30 хв"),
+        ]
+        for a,b,title,body in cases:
+            with self.subTest(title=title):
+                self.assertEqual(compare_change(a,b,0)[:2],(title,body))
+        self.assertIsNone(compare_change(cells(28,32),"0"*48,0))
+        self.assertIsNone(compare_change(cells(28,32),cells(28,36),36))
+        multiple="1"*20+"21"*5+"1"*18
+        title,body,_=compare_change("1"*48,multiple,0)
+        self.assertEqual(title,"Графік змінився")
+        self.assertIn("І ще змін: 2",body)
+    def test_midnight_push_and_two_days(self):
+        a="1"*46+"22"
+        r=list(events(data("1"*48),data(a),prefs(changes=True,cancel=True),NOW))
+        note=next(x for x in r if x[0]=="change")
+        self.assertEqual(note[2],"Відключення скасовано")
+        self.assertEqual(note[3],"08.12\nСвітло за графіком: 23:00–00:00\nЗа графіком більше світла на 1 год")
+        self.assertNotIn("cancel",[x[0] for x in r])
+        r=list(events(data("1"*48,"1"*48),data(a,a),prefs(changes=True,cancel=True),NOW))
+        note=next(x for x in r if x[0]=="change")
+        self.assertEqual(note[2],"Графік змінився")
+        self.assertIn("08.12",note[3]);self.assertIn("09.12",note[3])

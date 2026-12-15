@@ -164,7 +164,7 @@ async def catalog(request):
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.5","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.2","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):

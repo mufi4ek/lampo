@@ -23,8 +23,14 @@ def notice(data):
 def emergency(s):
     t=s.lower()
     return any(x in t for x in ("екстрен","аварійн","аварію","аварія")) and any(x in t for x in ("відключ","графіки не діють","знеструм"))
-def describe_change(a,b,first):
-    """Equivalent to Android ScheduleChanges150, on definite published cells."""
+GENERIC_CHANGE="Графік змінився"
+def change_time(i):return "00:00" if i==48 else f"{i//2:02d}:{i%2*30:02d}"
+def change_duration(minutes):
+    h,m=divmod(minutes,60)
+    return f"{m} хв" if not h else f"{h} год"+(f" {m} хв" if m else "")
+def compare_change(a,b,first):
+    """Equivalent to Android ScheduleChanges150; do not infer missing cells."""
+    if len(a)!=48 or len(b)!=48 or not 0<=first<=48:raise ValueError("Invalid slots")
     def definite(x):return x in ("1","2")
     def runs(cells,start,end):
         out=[];i=start
@@ -34,8 +40,7 @@ def describe_change(a,b,first):
             while j<end and cells[j]=="2":j+=1
             out.append((i,j));i=j
         return out
-    def fmt(i):return f"{i//2:02d}:{i%2*30:02d}"
-    def ranges(items):return ", ".join(fmt(i)+"–"+fmt(j) for i,j in items) or "Світло за графіком"
+    def ranges(items):return ", ".join(change_time(i)+"–"+change_time(j) for i,j in items)
     notes=[];added=removed=0;uncertain=False
     for x,y in zip(a[first:],b[first:]):
         if x==y:continue
@@ -61,22 +66,36 @@ def describe_change(a,b,first):
                 if y[0]<=x[0] and y[1]>=x[1]:title="Відключення продовжено"
                 elif y[0]>=x[0] and y[1]<=x[1]:title="Відключення скорочено"
                 elif y[1]-y[0]==x[1]-x[0]:title="Відключення перенесено"
-            notes.append(title+": було "+ranges(before)+"; стало "+ranges(after))
+            if not before:body="Без світла за графіком: "+ranges(after)
+            elif not after:body="Світло за графіком: "+ranges(before)
+            else:body="Було: "+ranges(before)+"\nСтало: "+ranges(after)
+            notes.append((title,body))
         i=j
-    if uncertain:notes.append("Змінено невизначені інтервали. Перевір графік.")
-    if not notes:return ""
-    if len(notes)>3:notes=notes[:3]+["І ще змін: "+str(len(notes)-3)]
-    if added!=removed:notes.append("Плановий час без світла: "+("+" if added>removed else "−")+str(abs(added-removed))+" хв")
-    return "; ".join(notes)
+    if uncertain:notes.append(("Уточнено графік","Змінено невизначені інтервали. Перевір графік."))
+    if not notes:return None
+    lines=[title+"\n"+body for title,body in notes[:3]]
+    if len(notes)>3:lines.append("І ще змін: "+str(len(notes)-3))
+    details="\n\n".join(lines)
+    body=notes[0][1] if len(notes)==1 else details
+    if added!=removed:
+        delta="\nЗа графіком "+("менше" if added>removed else "більше")+" світла на "+change_duration(abs(added-removed))
+        body+=delta;details+=delta
+    return (notes[0][0] if len(notes)==1 else GENERIC_CHANGE,body,details)
+
+def describe_change(a,b,first):
+    result=compare_change(a,b,first)
+    return result[2] if result else ""
 
 def change_summary(old,new,group,now):
     notes=[]
     for day in range(2):
         date=now.date()+timedelta(days=day)
         first=now.hour*2+now.minute//30 if day==0 else 0
-        description=describe_change(slots(old,group,date),slots(new,group,date),first)
-        if description:notes.append(date.strftime("%d.%m")+" · "+description)
-    return "\n".join(notes)
+        change=compare_change(slots(old,group,date),slots(new,group,date),first)
+        if change:notes.append((date.strftime("%d.%m"),change))
+    if not notes:return None
+    return (notes[0][1][0] if len(notes)==1 else GENERIC_CHANGE,
+            "\n\n".join(date+"\n"+change[1 if len(notes)==1 else 2] for date,change in notes))
 def changed(old,new,group,now):return bool(change_summary(old,new,group,now))
 def bounded(value,default,minimum,maximum):
     return value if type(value) is int and minimum<=value<=maximum else default
@@ -110,7 +129,7 @@ def events(data,old,p,now):
     if old and timestamp(old)>0 and not suspension(old) and old.get("lastUpdateStatus",{}).get("ok"):
         summary=change_summary(old,data,group,now) if p.get("changes") else ""
         if summary:
-            yield ("change",str(int(timestamp(data)*1000)),"Графік змінився",summary,1800)
+            yield ("change",str(int(timestamp(data)*1000)),summary[0],summary[1],1800)
         tomorrow=now.date()+timedelta(days=1)
         if p.get("tomorrow") and set(slots(old,group,tomorrow))=={"0"} and set(slots(data,group,tomorrow))!={"0"}:
             yield ("tomorrow",tomorrow.isoformat(),"Графік на завтра опубліковано",tomorrow.strftime("%d.%m"),1800)
@@ -125,7 +144,7 @@ def events(data,old,p,now):
                     while j<48 and before[j]==before[i]:j+=1
                     if i>=first and before[i]=="2" and after[i:j]=="1"*(j-i):
                         start=datetime.combine(date,datetime.min.time(),KYIV)+timedelta(minutes=i*30)
-                        yield ("cancel",str(int(start.timestamp()*1000)),"Відключення скасовано за графіком",date.strftime("%d.%m")+" "+f"{i//2:02d}:{i%2*30:02d}–{j//2:02d}:{j%2*30:02d}",1800)
+                        yield ("cancel",str(int(start.timestamp()*1000)),"Відключення скасовано",date.strftime("%d.%m")+"\nСвітло за графіком: "+change_time(i)+"–"+change_time(j),1800)
                     i=j
     last=slots(data,group,now.date()-timedelta(days=1))[-1]
     all_slots=slots(data,group,now.date())+slots(data,group,now.date()+timedelta(days=1))
