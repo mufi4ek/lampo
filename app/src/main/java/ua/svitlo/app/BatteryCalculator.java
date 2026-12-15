@@ -43,10 +43,10 @@ final class BatteryCalculator {
   BatteryComparison133(LinearLayout panel){
    activity.add(panel,activity.text("НАЙБЛИЖЧЕ ВІДКЛЮЧЕННЯ",11,DIM,true),12);
    address=activity.sheetButton("Обрати адресу",false,()->{
-    List<String> choices=new ArrayList<>();List<Integer> indexes=new ArrayList<>();
-    for(int i=0;i<activity.calculatorAddresses().length();i++){JSONObject p=activity.calculatorAddresses().optJSONObject(i);if(p!=null){indexes.add(i);choices.add((i+1)+". "+activity.placeName(p)+" · "+p.optString("group").replace("GPV",""));}}
+    List<String> choices=new ArrayList<>();List<String> keys=new ArrayList<>();
+    for(int i=0;i<activity.calculatorAddresses().length();i++){JSONObject p=activity.calculatorAddresses().optJSONObject(i);if(p!=null){keys.add(Alerts.key(p));choices.add((i+1)+". "+activity.placeName(p)+" · "+p.optString("group").replace("GPV",""));}}
     if(choices.isEmpty()){Toast.makeText(activity,"Спочатку додай адресу",Toast.LENGTH_SHORT).show();return;}
-    activity.pick("Адреса для розрахунку","Графік цієї адреси буде використано для оцінки",choices,false,value->{int pos=choices.indexOf(value);if(pos>=0){JSONObject p=activity.calculatorAddresses().optJSONObject(indexes.get(pos));if(p!=null){addressKey=Alerts.key(p);render();}}});
+    activity.pick("Адреса для розрахунку","Графік цієї адреси буде використано для оцінки",choices,false,value->{int pos=choices.indexOf(value);if(pos>=0){addressKey=keys.get(pos);render();}});
    });
    activity.add(panel,address,5);summary=activity.text("",14,TEXT,false);activity.add(panel,summary,6);
    summary.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
