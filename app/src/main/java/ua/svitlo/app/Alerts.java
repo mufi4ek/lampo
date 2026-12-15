@@ -129,6 +129,7 @@ final class Alerts {
  static synchronized void accept(Context c,String region,JSONObject d,long verified,String etag){
   if(d==null||!ScheduleData.usable(d,region)||publication(d)<=0||publication(d)>System.currentTimeMillis()+300000)return;
   AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);JSONObject old=cached.data;SharedPreferences p=cache(c);if(!RefreshPolicy132.prefer(publication(d),verified,publication(old),cached.checked))return;
+  if(verified==cached.checked&&!etag.isEmpty()&&etag.equals(cached.etag)&&publication(d)==publication(old))return;
   p.edit().putString("data_"+region,d.toString()).putLong("checked_"+region,verified).putString("etag_"+region,etag).apply();
   String fresh=Reliability.freshness(d,region,verified,System.currentTimeMillis());
   if(!"current".equals(fresh)&&!"suspended".equals(fresh)){status(c);ScheduleWidget.refresh(c);return;}
@@ -155,8 +156,9 @@ final class Alerts {
  }
  static synchronized void scan(Context c){
   long now=System.currentTimeMillis(),next=status(c);ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
+  Map<String,AddressSchedules.Snapshot> snapshots=new HashMap<>();
   for(JSONObject p:active(c)){
-   String region=p.optString("region"),group=p.optString("group"),id=key(p);AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;
+   String region=p.optString("region"),group=p.optString("group"),id=key(p);AddressSchedules.Snapshot snapshot=snapshots.computeIfAbsent(region,r->AddressSchedules.read(c,r));JSONObject d=snapshot.data;
    long checked=snapshot.checked;if(!"current".equals(Reliability.freshness(d,region,checked,now)))continue;
    int[] cells=new ScheduleWindow(slots(d,time.toLocalDate(),group),slots(d,time.toLocalDate().plusDays(1),group),time.getHour()*2+time.getMinute()/30).cells;
    int last=slots(d,time.toLocalDate().minusDays(1),group)[47];

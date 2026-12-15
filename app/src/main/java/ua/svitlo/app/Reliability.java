@@ -49,10 +49,18 @@ final class Reliability {
  static String describe(String s){switch(s){case "auth":return "Авторизація API або Firebase App Check (401/403)";case "limit":return "Забагато запитів (429). Спробуй пізніше.";case "missing":return "Графік або маршрут API відсутній (404)";case "server":return "Сервер тимчасово недоступний (5xx)";case "timeout":return "Перевищено час очікування";case "network":return "Немає мережі або DNS";case "tls":return "Помилка захищеного HTTPS-з'єднання";case "invalid":return "Некоректні або застарілі дані джерела";case "ok":return "API відповідає";default:return "Ще немає успішної перевірки";}}
  static class HttpError extends IOException {final int status;HttpError(int status){super("HTTP "+status);this.status=status;}}
  static final class Result {final JSONObject data;final long checked;final String etag;Result(JSONObject d,long c,String e){data=d;checked=c;etag=e;}}
- static final class FetchSlot132 {long completed=-1;Result result;}
- private static final java.util.concurrent.ConcurrentHashMap<String,FetchSlot132> IN_FLIGHT132=new java.util.concurrent.ConcurrentHashMap<>();
+ private static final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.locks.ReentrantLock> IN_FLIGHT132=new java.util.concurrent.ConcurrentHashMap<>();
+ private static final FetchMemo146 MEMO=new FetchMemo146(4,4L*1024*1024);
  static Result fetch(Context c,String region)throws Exception{
-  if(!Arrays.asList(RegionCatalog.REGION_IDS).contains(region))throw new IOException("Invalid region");FetchSlot132 slot=IN_FLIGHT132.computeIfAbsent(region,k->new FetchSlot132());synchronized(slot){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();long now=android.os.SystemClock.elapsedRealtime();if(slot.result!=null&&RefreshPolicy132.reuse(slot.completed,now,10000)){Result saved=slot.result;return new Result(new JSONObject(saved.data.toString()),saved.checked,saved.etag);}Result fresh=fetchNetwork132(c,region);slot.result=new Result(new JSONObject(fresh.data.toString()),fresh.checked,fresh.etag);slot.completed=android.os.SystemClock.elapsedRealtime();return fresh;}
+  if(!Arrays.asList(RegionCatalog.REGION_IDS).contains(region))throw new IOException("Invalid region");
+  java.util.concurrent.locks.ReentrantLock lock=IN_FLIGHT132.computeIfAbsent(region,k->new java.util.concurrent.locks.ReentrantLock());
+  try{lock.lockInterruptibly();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+  try{
+   long now=android.os.SystemClock.elapsedRealtime();FetchMemo146.Entry saved=MEMO.get(region,now);
+   if(saved!=null){if(saved.status!=0)throw new HttpError(saved.status);return new Result(new JSONObject(saved.json),saved.checked,saved.etag);}
+   try{Result fresh=fetchNetwork132(c,region);MEMO.success(region,fresh.data.toString(),fresh.etag,fresh.checked,android.os.SystemClock.elapsedRealtime());return fresh;}
+   catch(HttpError e){MEMO.failure(region,e.status,android.os.SystemClock.elapsedRealtime());throw e;}
+  }finally{lock.unlock();}
  }
  private static Result fetchNetwork132(Context c,String region)throws Exception{
   AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);
@@ -67,7 +75,7 @@ final class Reliability {
    String tag=h.getHeaderField("ETag");
    if(status==304&&!RefreshPolicy132.conditional(conditional,etag,tag))throw new JSONException("Unmatched 304");
    JSONObject d=old;
-   if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;long deadline=android.os.SystemClock.elapsedRealtime()+20000;while((n=in.read(b))!=-1){if(android.os.SystemClock.elapsedRealtime()>deadline)throw new SocketTimeoutException("Response deadline");if(out.size()+n>MAX)throw new IOException("Response too large");out.write(b,0,n);}d=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));}}
+   if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw){d=new JSONObject(new String(ResponseLimits.read(in,MAX,20000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8));}}
    if(!ScheduleData.usable(d,region)||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
    if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
    long checked=RefreshPolicy132.checkedAt(h.getHeaderField("X-Lampo-Checked-At"),status,cached.checked,System.currentTimeMillis(),Alerts.valid(d,region));

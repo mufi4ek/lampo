@@ -971,12 +971,14 @@ public class MainActivity extends Activity {
   scheduleExecutor.execute(()->{JSONObject result=null;String origin="",failure="",diagnostic="ok";long verified=0;
    try{
    try{Reliability.Result remote=Reliability.fetch(this,id);JSONObject j=remote.data;boolean correct=regionIndex(id)>=4||"dtek-mirror".equals(j.optString("sourceKind"));if(correct&&(previous==null||!today(previous)||stamp(j)>=stamp(previous))){Alerts.accept(this,id,j,remote.checked,remote.etag);result=compact(j);verified=remote.checked;origin=j.optString("source","Lampo API");if(!"current".equals(Reliability.freshness(j,id,verified,System.currentTimeMillis()))&&!Reliability.suspended(j))diagnostic="invalid";}else diagnostic="invalid";
-   }catch(Exception e){diagnostic=Reliability.reason(e);}
+   }catch(Exception e){if(Thread.currentThread().isInterrupted())return;diagnostic=Reliability.reason(e);}
+   if(Thread.currentThread().isInterrupted())return;
    // Only the established same-operator mirror is allowed as fallback; never guess another region.
    if((result==null||(!"current".equals(Reliability.freshness(result,id,verified,System.currentTimeMillis()))&&!Reliability.suspended(result)))&&!(Reliability.dataSaver(this)&&Reliability.metered(this))){
     String[] mirror=mirrorInfo(id);
     if(mirror!=null)try{JSONObject j=new JSONObject(download(mirror[0],2*1024*1024));if("chernivtsi".equals(mirror[1]))j=chernivtsiData(j);if(!usable(j,mirror[1])||!today(j)||stamp(j)<=0||stamp(j)>System.currentTimeMillis()+300000)throw new JSONException("Invalid mirror");JSONObject st=j.optJSONObject("lastUpdateStatus");if(st!=null&&(!st.optBoolean("ok",true)||"error".equalsIgnoreCase(st.optString("status"))))throw new JSONException("Failed mirror");if(previous!=null&&today(previous)&&stamp(j)<stamp(previous))throw new JSONException("Older mirror");if(result!=null&&stamp(j)<stamp(result))throw new JSONException("Older mirror");j.put("regionId",id);validateMirror(j,id);result=compact(j);verified=System.currentTimeMillis();origin=mirror[2];}catch(Exception ignored){}
    }
+   if(Thread.currentThread().isInterrupted())return;
    if(result==null)failure="Не вдалося перевірити графік. Показуємо збережені дані.";else if(!"current".equals(Reliability.freshness(result,id,verified,System.currentTimeMillis()))&&!Reliability.suspended(result))failure="Дані джерела не підтверджені як актуальні.";
    if(result!=null&&"current".equals(Reliability.freshness(result,id,verified,System.currentTimeMillis())))HistoryStore.record(this,id,result,verified);Reliability.diagnostic(this,diagnostic);
    }catch(Exception error){failure="Не вдалося оновити графік. Показуємо збережені дані.";}

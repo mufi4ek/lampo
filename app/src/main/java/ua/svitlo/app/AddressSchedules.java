@@ -38,10 +38,10 @@ final class AddressSchedules {
   long now=System.currentTimeMillis();List<String> pending=new ArrayList<>();
   for(String r:regions){long last=attempts.getOrDefault(r,0L);if(RefreshPolicy132.due(last,now,manual?15000:Reliability.poll(c))){pending.add(r);attempts.put(r,now);}}
   if(pending.isEmpty())return;running=true;Context app=c.getApplicationContext();
-  worker.execute(()->{try{for(String r:pending){if(Thread.currentThread().isInterrupted())break;
+  try{worker.execute(()->{try{for(String r:pending){if(Thread.currentThread().isInterrupted())break;
    try{Reliability.Result result=Reliability.fetch(app,r);if((RegionCatalog.regionIndex(r)>=4||"dtek-mirror".equals(result.data.optString("sourceKind")))&&Alerts.publication(result.data)>=Alerts.publication(read(app,r).data))Alerts.accept(app,r,result.data,result.checked,result.etag);}
    catch(Exception ignored){}
-  }}finally{running=false;done.run();}});
+  }}finally{running=false;if(!worker.isShutdown())done.run();}});}catch(RejectedExecutionException e){running=false;}
  }
  void close(){worker.shutdownNow();}
 }
