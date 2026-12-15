@@ -55,22 +55,24 @@ final class Reliability {
   if(!Arrays.asList(RegionCatalog.REGION_IDS).contains(region))throw new IOException("Invalid region");FetchSlot132 slot=IN_FLIGHT132.computeIfAbsent(region,k->new FetchSlot132());synchronized(slot){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();long now=android.os.SystemClock.elapsedRealtime();if(slot.result!=null&&RefreshPolicy132.reuse(slot.completed,now,10000)){Result saved=slot.result;return new Result(new JSONObject(saved.data.toString()),saved.checked,saved.etag);}Result fresh=fetchNetwork132(c,region);slot.result=new Result(new JSONObject(fresh.data.toString()),fresh.checked,fresh.etag);slot.completed=android.os.SystemClock.elapsedRealtime();return fresh;}
  }
  private static Result fetchNetwork132(Context c,String region)throws Exception{
-  SharedPreferences p=Alerts.cache(c);
+  AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);
   HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+region+".json").openConnection();
-  h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);ApiAuth.apply(c,h);h.setRequestProperty("Accept-Encoding","gzip");
-  String etag=p.getString("etag_"+region,"");JSONObject old=Alerts.read(c,region);
-  if(!etag.isEmpty()&&Alerts.publication(old)>0)h.setRequestProperty("If-None-Match",etag);
   try{
+   h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);ApiAuth.apply(c,h);h.setRequestProperty("Accept-Encoding","gzip");
+   if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+   String etag=cached.etag;JSONObject old=cached.data;
+   boolean conditional=!etag.isEmpty()&&Alerts.publication(old)>0;
+   if(conditional)h.setRequestProperty("If-None-Match",etag);
    int status=h.getResponseCode();if(status!=200&&status!=304)throw new HttpError(status);
+   String tag=h.getHeaderField("ETag");
+   if(status==304&&!RefreshPolicy132.conditional(conditional,etag,tag))throw new JSONException("Unmatched 304");
    JSONObject d=old;
    if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;long deadline=android.os.SystemClock.elapsedRealtime()+20000;while((n=in.read(b))!=-1){if(android.os.SystemClock.elapsedRealtime()>deadline)throw new SocketTimeoutException("Response deadline");if(out.size()+n>MAX)throw new IOException("Response too large");out.write(b,0,n);}d=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));}}
-   if(!region.equals(d.optString("regionId"))||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
+   if(!ScheduleData.usable(d,region)||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
    if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
-   long checked=0;String raw=h.getHeaderField("X-Lampo-Checked-At");
-   if(raw!=null){try{checked=Math.multiplyExact(Long.parseLong(raw),1000L);}catch(Exception ignored){}}
-   else if(Alerts.valid(d,region))checked=System.currentTimeMillis(); // legacy API compatibility
-   if(checked>System.currentTimeMillis()+300000)checked=0;
-   String tag=h.getHeaderField("ETag");return new Result(d,checked,tag==null?"":tag);
+   long checked=RefreshPolicy132.checkedAt(h.getHeaderField("X-Lampo-Checked-At"),status,cached.checked,System.currentTimeMillis(),Alerts.valid(d,region));
+   if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+   return new Result(d,checked,tag==null||tag.isEmpty()?status==304?etag:"":tag);
   }finally{h.disconnect();}
  }
  static void diagnostic(Context c,String reason){settings(c).edit().putString("apiDiagnostic",reason).putLong("apiDiagnosticAt",System.currentTimeMillis()).apply();}

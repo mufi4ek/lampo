@@ -52,8 +52,7 @@ final class Alerts {
   NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return Long.MAX_VALUE;
   JSONObject p=pinned(c);
   if(!settings(c).getBoolean("ongoing",true)||p==null||!allowed(c)){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
-  channels(c);String region=p.optString("region"),group=p.optString("group");JSONObject d=read(c,region);long fetched=cache(c).getLong("checked_"+region,0);
-  try{JSONObject main=new JSONObject(settings(c).getString("data_"+region,"{}"));if(publication(main)>publication(d)||(publication(main)==publication(d)&&settings(c).getLong("fetched_"+region,0)>fetched)){d=main;fetched=settings(c).getLong("fetched_"+region,0);}}catch(Exception ignored){}
+  channels(c);String region=p.optString("region"),group=p.optString("group");AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;long fetched=snapshot.checked;
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);long clock=now.toInstant().toEpochMilli();
   ScheduleWindow w=new ScheduleWindow(slots(d,now.toLocalDate(),group),slots(d,now.toLocalDate().plusDays(1),group),now.getHour()*2+now.getMinute()/30);
   String freshness=Reliability.freshness(d,region,fetched,clock);boolean offline=!Reliability.validatedInternet127(c);boolean fresh="current".equals(freshness)&&!offline&&!Reliability.suspended(d);boolean saved=!fresh&&Reliability.showSaved131(d,region,slots(d,now.toLocalDate(),group));
@@ -87,18 +86,18 @@ final class Alerts {
  // Only explicit operator notices. Do not classify ordinary scheduled outages as emergencies.
  static boolean emergency(String s){String t=s.toLowerCase(Locale.ROOT);return (t.contains("екстрен")||t.contains("аварійн")||t.contains("аварію")||t.contains("аварія"))&&(t.contains("відключ")||t.contains("графіки не діють")||t.contains("знеструм"));}
  static int[] slots(JSONObject data,LocalDate day,String group){
-  int[] result=new int[48];JSONObject f=data.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return result;
+  int[] result=new int[48];JSONObject f=data==null?null:data.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return result;
   for(Iterator<String> it=days.keys();it.hasNext();){String k=it.next();try{if(!Schedule.day(k).equals(day))continue;JSONObject d=days.optJSONObject(k),g=d==null?null:d.optJSONObject(group);if(g==null)continue;
    for(int h=0;h<24;h++){String value=g.optString(""+(h+1));result[h*2]=Schedule.half(value,0);result[h*2+1]=Schedule.half(value,1);}break;}catch(Exception ignored){}}
   return result;
  }
  static long publication(JSONObject d){try{JSONObject f=d.getJSONObject("fact");return LocalDateTime.parse(f.optString("update",f.optString("updateFact")),DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm")).atZone(Schedule.ZONE).toInstant().toEpochMilli();}catch(Exception e){return 0;}}
  static boolean valid(JSONObject d,String region){
-  if(!region.equals(d.optString("regionId"))||publication(d)<=0)return false;
+  if(d==null||!ScheduleData.usable(d,region)||publication(d)<=0)return false;
   JSONObject st=d.optJSONObject("lastUpdateStatus");if(st!=null&&(!st.optBoolean("ok",true)||"error".equals(st.optString("status"))))return false;
   JSONObject f=d.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return false;
   String today=LocalDate.now(Schedule.ZONE).toString();
-  for(Iterator<String> it=days.keys();it.hasNext();){try{if(Schedule.day(it.next()).toString().equals(today))return true;}catch(Exception ignored){}}
+  for(Iterator<String> it=days.keys();it.hasNext();){try{String key=it.next();JSONObject groups=days.optJSONObject(key);if(Schedule.day(key).toString().equals(today)&&groups!=null&&groups.length()>0){for(Iterator<String> g=groups.keys();g.hasNext();){JSONObject cells=groups.optJSONObject(g.next());if(cells!=null&&cells.length()>0)return true;}}}catch(Exception ignored){}}
   return false;
  }
  static void post(Context c,String id,String title,String body){
@@ -115,11 +114,14 @@ final class Alerts {
  }
  static synchronized void accept(Context c,String region,JSONObject d){accept(c,region,d,System.currentTimeMillis(),"");}
  static synchronized void accept(Context c,String region,JSONObject d,long verified,String etag){
-  if(!region.equals(d.optString("regionId"))||publication(d)<=0)return;
-  JSONObject old=read(c,region);SharedPreferences p=cache(c);if(!RefreshPolicy132.prefer(publication(d),verified,publication(old),p.getLong("checked_"+region,0)))return;
+  if(d==null||!ScheduleData.usable(d,region)||publication(d)<=0||publication(d)>System.currentTimeMillis()+300000)return;
+  AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);JSONObject old=cached.data;SharedPreferences p=cache(c);if(!RefreshPolicy132.prefer(publication(d),verified,publication(old),cached.checked))return;
   p.edit().putString("data_"+region,d.toString()).putLong("checked_"+region,verified).putString("etag_"+region,etag).apply();
-  if(!valid(d,region)||verified<=0||System.currentTimeMillis()-verified>Reliability.FRESH){status(c);ScheduleWidget.refresh(c);return;}
-  if("current".equals(Reliability.freshness(d,region,verified,System.currentTimeMillis())))HistoryStore.record(c,region,d);
+  String fresh=Reliability.freshness(d,region,verified,System.currentTimeMillis());
+  if(!"current".equals(fresh)&&!"suspended".equals(fresh)){status(c);ScheduleWidget.refresh(c);return;}
+  AddressSchedules.Snapshot best=AddressSchedules.read(c,region);
+  if(publication(best.data)>publication(d)||publication(best.data)==publication(d)&&best.checked>verified){scan(c);return;}
+  if("current".equals(fresh))HistoryStore.record(c,region,d);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
    boolean combinedChange=false;
@@ -141,8 +143,8 @@ final class Alerts {
  static synchronized void scan(Context c){
   long now=System.currentTimeMillis(),next=Long.MAX_VALUE;ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
   for(JSONObject p:active(c)){
-   String region=p.optString("region"),group=p.optString("group"),id=key(p);JSONObject d=read(c,region);
-   long checked=cache(c).getLong("checked_"+region,0);if(!"current".equals(Reliability.freshness(d,region,checked,now)))continue;
+   String region=p.optString("region"),group=p.optString("group"),id=key(p);AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;
+   long checked=snapshot.checked;if(!"current".equals(Reliability.freshness(d,region,checked,now)))continue;
    int[] cells=new ScheduleWindow(slots(d,time.toLocalDate(),group),slots(d,time.toLocalDate().plusDays(1),group),time.getHour()*2+time.getMinute()/30).cells;
    int last=slots(d,time.toLocalDate().minusDays(1),group)[47];
    for(int i=0;i<96;i++){int state=cells[i];String kind=last==Schedule.ON&&state==Schedule.OFF?"before":last==Schedule.OFF&&state==Schedule.ON?"restore":"";last=state;if(kind.isEmpty())continue;

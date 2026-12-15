@@ -18,7 +18,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
    if(Alerts.quiet(p)||!region.equals(p.optString("region"))||!group.equals(p.optString("group"))||!p.optBoolean(setting,defaultEnabled))continue;
    String id=Alerts.key(p);
    if(kind.equals("before")||kind.equals("restore")||kind.equals("charge")){
-    if(Reliability.suspended(Alerts.read(this,region)))continue;
+    if(Reliability.suspended(AddressSchedules.read(this,region).data))continue;
     try{String[] pieces=event.split(":");long at=Long.parseLong(pieces[0]);long remaining=at-System.currentTimeMillis();
      int[] leads=kind.equals("charge")?new int[]{ReminderRules.clamp(p.optInt("chargeLead",60),60)}:Alerts.leads(p,kind.equals("restore"));
      int due=ReminderRules.due(leads,remaining);if(due<=0)continue;
