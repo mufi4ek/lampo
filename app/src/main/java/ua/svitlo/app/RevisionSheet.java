@@ -35,11 +35,19 @@ final class RevisionSheet {
      String date=LocalDate.parse(item.optString("date")).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
      a.add(box,a.text("Графік на "+date+" · отримано "+seen,12,DIM,false),5);
      a.add(box,a.text("Публікація оператора: "+published,12,DIM,false),3);
-     a.add(box,a.text(change.body,14,TEXT,false),8);
-     a.add(box,a.text("Було · 00:00 – 24:00",12,DIM,true),8);a.add(box,a.dayScale(ScheduleRevision143.decode(change.before)),4);
-     a.add(box,a.text("Стало · 00:00 – 24:00",12,DIM,true),7);a.add(box,a.dayScale(ScheduleRevision143.decode(change.after)),4);
-     if(change.gained>0)a.add(box,a.text("Додано часу зі світлом: "+ScheduleChanges150.duration(change.gained),12,GREEN,false),6);
-     if(change.lost>0)a.add(box,a.text("Додано часу без світла: "+ScheduleChanges150.duration(change.lost),12,RED,false),4);
+     List<ScheduleRevision143.Interval> intervals=ScheduleRevision143.intervals(change.before,change.after);
+     LinearLayout changes=a.column();a.add(box,changes,8);
+     for(int j=0;j<Math.min(4,intervals.size());j++)addInterval(changes,intervals.get(j));
+     if(intervals.size()>4){
+      LinearLayout more=a.column();more.setVisibility(View.GONE);
+      for(int j=4;j<intervals.size();j++)addInterval(more,intervals.get(j));
+      TextView toggle=a.action("Ще "+(intervals.size()-4)+" інтервалів",()->{});
+      toggle.setOnClickListener(v->{boolean open=more.getVisibility()!=View.VISIBLE;more.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?"Згорнути":"Ще "+(intervals.size()-4)+" інтервалів");});
+      a.add(box,more,0);a.add(box,toggle,5);
+     }
+     if(change.gained>0)a.add(box,a.text("Додано часу зі світлом: "+ScheduleChanges150.duration(change.gained),13,GREEN,false),8);
+     if(change.lost>0)a.add(box,a.text("Додано часу без світла: "+ScheduleChanges150.duration(change.lost),13,RED,false),4);
+     if(change.gained>0&&change.lost>0){int net=change.gained-change.lost;a.add(box,a.text(net==0?"Загальна тривалість відомих відключень не змінилась":(net>0?"Відомий час зі світлом збільшився на ":"Відомий час без світла збільшився на ")+ScheduleChanges150.duration(Math.abs(net)),12,DIM,false),4);}
      a.add(result,box,9);
     }
     if(items.size()>limit)a.add(result,a.action("Показати ще",()->{limit+=10;renderAgain.run();}),8);
@@ -52,9 +60,21 @@ final class RevisionSheet {
    });
    a.add(l,selector[0],5);
    for(int i=0;i<periods.length;i++){final int period=periods[i];filters[i]=a.sheetButton(period==1?"Сьогодні":period+" днів",false,()->{days=period;limit=10;render.run();});a.weighted(controls,filters[i],i==0?0:5);}
-   a.add(l,controls,6);a.add(l,a.text("Зелений — є · червоний — немає · жовтий — можливо · сірий — невідомо. Однакові підчерги мають спільну історію.",11,DIM,false),7);
+   a.add(l,controls,6);a.add(l,a.text("Показано лише змінені відомі інтервали. Однакові підчерги мають спільну історію.",11,DIM,false),7);
    a.add(l,result,5);a.add(l,a.action("Історія до версії 1.6.3",()->{JSONObject p=selected();if(p!=null)a.legacyHistory143(p.optString("region"),p.optString("group"));}),12);render.run();
   });
+ }
+ private static int stateColor(int state){return state==Schedule.ON?GREEN:state==Schedule.OFF?RED:state==Schedule.MAYBE?AMBER:DIM;}
+ private void addInterval(LinearLayout root,ScheduleRevision143.Interval interval){
+  LinearLayout row=a.column();row.setPadding(a.dp(10),a.dp(8),a.dp(10),a.dp(8));
+  row.setBackground(a.shape(PANEL,12));
+  LinearLayout head=a.row();
+  a.weighted(head,a.text(interval.time(),15,TEXT,true),0);
+  head.addView(a.text(ScheduleChanges150.duration(interval.minutes()),12,DIM,false));
+  a.add(row,head,0);
+  a.add(row,a.text("Було: "+Schedule.name(interval.before),13,DIM,false),5);
+  a.add(row,a.text("Стало: "+Schedule.name(interval.after),14,stateColor(interval.after),true),3);
+  a.add(root,row,5);
  }
  private Runnable renderAgain;
 }

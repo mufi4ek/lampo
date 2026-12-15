@@ -27,5 +27,22 @@ final class ScheduleRevision143 {
   int gained=0,lost=0;for(int i=0;i<48;i++){if(a[i]==Schedule.OFF&&b[i]==Schedule.ON)gained+=30;else if(a[i]==Schedule.ON&&b[i]==Schedule.OFF)lost+=30;}
   return new Change(before,after,c,gained,lost);
  }
+ /** Group only consecutive, comparable cells with the same before/after states. */
+ static final class Interval {
+  final int start,end,before,after;
+  Interval(int start,int end,int before,int after){this.start=start;this.end=end;this.before=before;this.after=after;}
+  String time(){return ScheduleChanges150.range(start,end);}
+  int minutes(){return (end-start)*30;}
+ }
+ static List<Interval> intervals(String before,String after){
+  int[] a=decode(before),b=decode(after);List<Interval> out=new ArrayList<>();
+  if(a==null||b==null)return out;
+  for(int i=0;i<48;){
+   if(a[i]==Schedule.UNKNOWN||b[i]==Schedule.UNKNOWN||a[i]==b[i]){i++;continue;}
+   int j=i+1;while(j<48&&a[j]==a[i]&&b[j]==b[i])j++;
+   out.add(new Interval(i,j,a[i],b[i]));i=j;
+  }
+  return out;
+ }
  private ScheduleRevision143(){}
 }
