@@ -34,7 +34,7 @@ final class Reliability {
  static boolean unverified131(Context c,String freshness){return !"current".equals(freshness)||!validatedInternet127(c);}
  static String freshness(JSONObject data,String region,long checked,long now){
   if(data==null||!region.equals(data.optString("regionId"))||Alerts.publication(data)<=0)return "missing";
-  if(suspended(data)&&Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000)return "suspended";
+  if(suspended(data))return Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000?"suspended":"stale";
   if(!Alerts.valid(data,region)||checked<=0||checked>now+300000||now-checked>FRESH||now-Alerts.publication(data)>PUBLICATION_MAX||Alerts.publication(data)>now+300000)return "stale";
   return "current";
  }
@@ -49,8 +49,12 @@ final class Reliability {
  static String describe(String s){switch(s){case "auth":return "Авторизація API або Firebase App Check (401/403)";case "limit":return "Забагато запитів (429). Спробуй пізніше.";case "missing":return "Графік або маршрут API відсутній (404)";case "server":return "Сервер тимчасово недоступний (5xx)";case "timeout":return "Перевищено час очікування";case "network":return "Немає мережі або DNS";case "tls":return "Помилка захищеного HTTPS-з'єднання";case "invalid":return "Некоректні або застарілі дані джерела";case "ok":return "API відповідає";default:return "Ще немає успішної перевірки";}}
  static class HttpError extends IOException {final int status;HttpError(int status){super("HTTP "+status);this.status=status;}}
  static final class Result {final JSONObject data;final long checked;final String etag;Result(JSONObject d,long c,String e){data=d;checked=c;etag=e;}}
+ static final class FetchSlot132 {long completed=-1;Result result;}
+ private static final java.util.concurrent.ConcurrentHashMap<String,FetchSlot132> IN_FLIGHT132=new java.util.concurrent.ConcurrentHashMap<>();
  static Result fetch(Context c,String region)throws Exception{
-  if(!region.matches("[a-z0-9-]{1,40}"))throw new IOException("Invalid region");
+  if(!Arrays.asList(RegionCatalog.REGION_IDS).contains(region))throw new IOException("Invalid region");FetchSlot132 slot=IN_FLIGHT132.computeIfAbsent(region,k->new FetchSlot132());synchronized(slot){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();long now=android.os.SystemClock.elapsedRealtime();if(slot.result!=null&&RefreshPolicy132.reuse(slot.completed,now,10000)){Result saved=slot.result;return new Result(new JSONObject(saved.data.toString()),saved.checked,saved.etag);}Result fresh=fetchNetwork132(c,region);slot.result=new Result(new JSONObject(fresh.data.toString()),fresh.checked,fresh.etag);slot.completed=android.os.SystemClock.elapsedRealtime();return fresh;}
+ }
+ private static Result fetchNetwork132(Context c,String region)throws Exception{
   SharedPreferences p=Alerts.cache(c);
   HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+region+".json").openConnection();
   h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);ApiAuth.apply(c,h);h.setRequestProperty("Accept-Encoding","gzip");

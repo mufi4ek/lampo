@@ -23,25 +23,27 @@ final class Updates {
  private static HttpURLConnection connection(String url)throws Exception {
   URI u=URI.create(url);
   if(!"https".equals(u.getScheme())||!"lampo-svit.pp.ua".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("Wrong host");
-  HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(20000);return c;
+  HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestProperty("Cache-Control","no-cache");c.setConnectTimeout(8000);c.setReadTimeout(20000);return c;
  }
  static boolean resume(MainActivity a,ExecutorService worker){android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);if(!p.getBoolean("updatePermissionPending126",false))return false;p.edit().remove("updatePermissionPending126").apply();if(a.getPackageManager().canRequestPackageInstalls()){check(a,worker,true,true);return true;}a.updatePrompt126("Оновлення призупинено","Дозвіл на встановлення не надано. Можна повторити перевірку пізніше.","Перевірити оновлення",()->check(a,worker,true),"Закрити",null);return true;}
  static void check(MainActivity a,ExecutorService worker,boolean manual){check(a,worker,manual,false);}
+ private static final java.util.Set<MainActivity> CHECKING=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<MainActivity,Boolean>());
  private static void check(MainActivity a,ExecutorService worker,boolean manual,boolean continuing){
+  if(CHECKING.contains(a)||a.updateOfferOpen132()||DOWNLOADING.get()||worker.isShutdown())return;CHECKING.add(a);
   worker.execute(()->{try{
    JSONObject j;HttpURLConnection c=connection(SITE+"/version.json");
    try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Large manifest");out.write(b,0,n);}j=new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
    if(j.optLong("versionCode",0)<=0)throw new IOException("Invalid manifest");
-   if(j.getLong("versionCode")<=code(a.getPackageManager().getPackageInfo(a.getPackageName(),0))){if(manual)toast(a,"Немає нової версії");return;}
+   if(j.getLong("versionCode")<=code(a.getPackageManager().getPackageInfo(a.getPackageName(),0))){a.getSharedPreferences("lampa",Context.MODE_PRIVATE).edit().putLong("lastUpdateCheck",System.currentTimeMillis()).apply();if(manual)toast(a,"Немає нової версії");return;}
    String version=j.getString("version"),url=j.getString("url"),hash=j.getString("sha256");long size=j.getLong("size"),versionCode=j.getLong("versionCode");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-fA-F0-9]{64}")||size<=0||size>MAX||!"/download/apk".equals(URI.create(url).getPath()))throw new IOException("Invalid manifest");
    URI uri=URI.create(url);if(!"https".equals(uri.getScheme())||!"lampo-svit.pp.ua".equals(uri.getHost())||uri.getUserInfo()!=null||(uri.getPort()!=-1&&uri.getPort()!=443))throw new IOException("Wrong host");
    JSONObject notes=j.optJSONObject("changelog");String changelog=notes==null?"":notes.optString("uk");
-   a.runOnUiThread(()->{if(a.isFinishing()||a.isDestroyed())return;a.updateOffer127(continuing?"Продовжити оновлення":"ЛампоСвіт "+version,"Версія "+version+" · build "+versionCode+" · "+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),changelog,continuing?"Продовжити":"Завантажити",()->{
+   a.runOnUiThread(()->{if(!a.updateVisible132()){if(continuing)a.getSharedPreferences("lampa",Context.MODE_PRIVATE).edit().putBoolean("updatePermissionPending126",true).apply();return;}a.getSharedPreferences("lampa",Context.MODE_PRIVATE).edit().putLong("lastUpdateCheck",System.currentTimeMillis()).apply();a.updateOffer127(continuing?"Продовжити оновлення":"ЛампоСвіт "+version,"Версія "+version+" · build "+versionCode+" · "+String.format(Locale.ROOT,"%.1f МБ",size/1048576.0),changelog,continuing?"Продовжити":"Завантажити",()->{
     if(!a.getPackageManager().canRequestPackageInstalls()){a.updatePrompt126("Дозвіл на встановлення","Android потребує дозволу для встановлення оновлення з ЛампоСвіт. Після повернення продовжимо оновлення.","Надати дозвіл",()->{android.content.SharedPreferences p=a.getSharedPreferences("lampa",Context.MODE_PRIVATE);p.edit().putBoolean("updatePermissionPending126",true).commit();try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception ex){p.edit().remove("updatePermissionPending126").apply();toast(a,"Не вдалося відкрити налаштування Android");}},"Скасувати",null);return;}
     if(Reliability.dataSaver(a)&&Reliability.metered(a)){a.updatePrompt126("Економія трафіку","Великі оновлення завантажуються через Wi-Fi. Підключись до Wi-Fi або вимкни економію трафіку.","Зрозуміло",null,null,null);return;}download(a,worker,url,hash,size,versionCode);
    });});
-  }catch(Exception e){if(manual)a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())a.updatePrompt126("Не вдалося перевірити оновлення","Перевір інтернет і повтори спробу. "+error126(e),"Повторити",()->check(a,worker,true,continuing),"Закрити",null);});}});
+  }catch(Exception e){if(manual)a.runOnUiThread(()->{if(a.updateVisible132())a.updatePrompt126("Не вдалося перевірити оновлення","Перевір інтернет і повтори спробу. "+error126(e),"Повторити",()->check(a,worker,true,continuing),"Закрити",null);});}finally{a.runOnUiThread(()->CHECKING.remove(a));}});
  }
  private static void toast(Activity a,String text){a.runOnUiThread(()->{if(!a.isDestroyed())Toast.makeText(a,text,Toast.LENGTH_LONG).show();});}
  private static final java.util.concurrent.atomic.AtomicBoolean DOWNLOADING=new java.util.concurrent.atomic.AtomicBoolean(false);

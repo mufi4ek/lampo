@@ -15,7 +15,7 @@ public class MainActivity extends Activity {
  private String region="kyiv-region",lookupRegion="kyiv-region",streetRegion="";
  private void regionPicker(java.util.function.Consumer<String> done){List<String> names=RegionCatalog.pickerNames();pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
  private void loadCache(String id){AddressSchedules.Snapshot s=AddressSchedules.read(this,id);data=s.data;fetched=s.checked;source=data==null?"":data.optString("source",prefs.getString("source_"+id,""));}
- private void storeCache(String id,JSONObject j,String origin,long at){prefs.edit().putString("data_"+id,j.toString()).putString("source_"+id,origin).putLong("fetched_"+id,at).apply();if(region.equals(id)){data=j;source=origin;fetched=at;}}
+ private void storeCache(String id,JSONObject j,String origin,long at){AddressSchedules.Snapshot best=AddressSchedules.read(this,id);if(!RefreshPolicy132.prefer(Alerts.publication(j),at,Alerts.publication(best.data),best.checked)){if(region.equals(id))loadCache(id);return;}prefs.edit().putString("data_"+id,j.toString()).putString("source_"+id,origin).putLong("fetched_"+id,at).apply();if(region.equals(id)){data=j;source=origin;fetched=at;}}
  private boolean snowEnabled(){return prefs.getBoolean("snow",true)&&LocalDate.now(Schedule.ZONE).getMonthValue()==12;}
  private final long snowEpoch=SystemClock.uptimeMillis();
  private boolean foreground=false;private long lastLocalStatus=0;
@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
  private final Runnable progressTimeout=()->{showRefreshProgress=false;updateMetadata();};
  private long lastAttempt=0,fetched=0; private ScrollView scroll; private LinearLayout root; private HorizontalScrollView placesScroll; private int placesOffset=0; private boolean revealPlace=false; private Snow snowOverlay;
  @Override public void onCreate(Bundle state){prefs=getSharedPreferences("lampa",MODE_PRIVATE);theme=new LampoTheme(this,prefs);if(light())setTheme(android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(state);if(getResources().getConfiguration().smallestScreenWidthDp<600)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);if(state!=null){tab=state.getInt("tab",0);addressDetail=state.getBoolean("addressDetail",false);}group=prefs.getString("group","");source=prefs.getString("source","");try{addresses=new JSONArray(prefs.getString("addresses","[]"));}catch(Exception ignored){} selected=prefs.getInt("selectedAddress",-1);for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null&&p.optBoolean("pinned",false)){selected=i;break;}}JSONObject initial=addresses.optJSONObject(selected);if(initial!=null)group=initial.optString("group","");else if(addresses.length()>0){selected=0;initial=addresses.optJSONObject(0);if(initial!=null)group=initial.optString("group","");}fetched=prefs.getLong("fetched",0);try{data=new JSONObject(prefs.getString("data","{}"));}catch(Exception ignored){}JSONObject e=addresses.optJSONObject(selected);region=e==null?"kyiv-region":e.optString("region","kyiv-region");if(!prefs.contains("data_kyiv-region")&&data!=null&&"kyiv-region".equals(data.optString("regionId"))){storeCache("kyiv-region",data,source,fetched);}loadCache(region);render();if(state==null)launchBulb();handler.post(()->{if(!isDestroyed()){Alerts.configure(this,true);refresh(false,false);refreshOverview(false);if(!handleWidget(getIntent()))handleShared(getIntent());}});}
- @Override public void onResume(){super.onResume();foreground=true;startLocation150();applyAddressRules150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);ScheduleWidget.refresh(this);Alerts.status(this);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(!Updates.resume(this,executor)&&prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){prefs.edit().putLong("lastUpdateCheck",now).apply();Updates.check(this,executor,false);}}if(prefs!=null&&System.currentTimeMillis()-lastAttempt>Reliability.poll(this))refresh(false,false);}
+ @Override public void onResume(){super.onResume();foreground=true;startLocation150();applyAddressRules150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);ScheduleWidget.refresh(this);Alerts.status(this);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(!Updates.resume(this,executor)&&Reliability.validatedInternet127(this)&&prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){Updates.check(this,executor,false);}}if(prefs!=null&&System.currentTimeMillis()-lastAttempt>Reliability.poll(this))refresh(false,false);}
  @Override public void onPause(){clearSlide111();flushAddressPreferences();foreground=false;stopLocation150();showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();handler.removeCallbacks(ticker);stopNetwork();super.onPause();}
  @Override public void onDestroy(){clearSlide111();handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
  private boolean light(){return theme.light();}
@@ -685,21 +685,22 @@ public class MainActivity extends Activity {
  private void refreshHome(){if(tab!=0||outgoing111!=null)return;if(root==null||!visualKey().equals(lastVisualKey))render();else updateLive();}
  private int navIndex111(int page){return page==0?0:page==3?1:2;}
  private ScrollView newScroll111(){ScrollView v=new PullScroll();v.setFillViewport(true);v.setVerticalScrollBarEnabled(false);v.setBackgroundColor(theme.translucent()?android.graphics.Color.TRANSPARENT:surface(BG));return v;}
+ private final Runnable slideWatchdog132=()->{if(outgoing111!=null){clearSlide111();if(foreground&&tab==0)refreshHome();}};
  private void clearSlide111(){
-  slideDirection111=0;
+  handler.removeCallbacks(slideWatchdog132);slideDirection111=0;
   if(scroll!=null){scroll.animate().cancel();scroll.setTranslationX(0);scroll.setAlpha(1);}
   if(outgoing111!=null){ScrollView old=outgoing111;outgoing111=null;old.animate().cancel();if(old.getParent()==pageHost111)pageHost111.removeView(old);}
  }
  private void prepareSlide111(int direction){
   clearSlide111();if(direction==0||!Motion.enabled(this)||pageHost111==null||pageHost111.getWidth()==0)return;
   outgoing111=scroll;outgoing111.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  scroll=newScroll111();slideDirection111=direction;scroll.setTranslationX(direction*pageHost111.getWidth());pageHost111.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+  scroll=newScroll111();slideDirection111=direction;scroll.setTranslationX(direction*pageHost111.getWidth());pageHost111.addView(scroll,new FrameLayout.LayoutParams(-1,-1));handler.postDelayed(slideWatchdog132,1000);
  }
  private void playSlide111(){
   if(slideDirection111==0||outgoing111==null)return;int direction=slideDirection111;slideDirection111=0;final ScrollView old=outgoing111,current=scroll;
-  if(!Motion.enabled(this)){clearSlide111();return;}float distance=pageHost111.getWidth();android.view.animation.Interpolator curve=Motion.navigationCurve();
+  if(!Motion.enabled(this)){clearSlide111();return;}handler.removeCallbacks(slideWatchdog132);handler.postDelayed(slideWatchdog132,1000);float distance=pageHost111.getWidth();android.view.animation.Interpolator curve=Motion.navigationCurve();
   old.animate().translationX(-direction*distance).setDuration(330).setInterpolator(curve).start();
-  current.animate().translationX(0).setDuration(330).setInterpolator(curve).withEndAction(()->{if(outgoing111==old&&scroll==current){outgoing111=null;old.animate().cancel();pageHost111.removeView(old);if(tab==0&&foreground)current.post(()->{if(scroll==current&&outgoing111==null&&foreground)refreshHome();});}}).start();
+  current.animate().translationX(0).setDuration(330).setInterpolator(curve).withEndAction(()->{if(outgoing111==old&&scroll==current){handler.removeCallbacks(slideWatchdog132);outgoing111=null;current.setTranslationX(0);current.setAlpha(1);old.animate().cancel();if(old.getParent()==pageHost111)pageHost111.removeView(old);if(tab==0&&foreground)current.post(()->{if(scroll==current&&outgoing111==null&&foreground)refreshHome();});}}).start();
  }
  private void createShell(){
   pageFrame=new FrameLayout(this);shellFrame=column();shellFrame.setBackgroundColor(surface(BG));
@@ -735,7 +736,7 @@ public class MainActivity extends Activity {
   locationLabel150=null;homeSun121=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
   if(newShell)createShell();else if(tabChanged)prepareSlide111(Integer.signum(navIndex111(tab)-navIndex111(renderedTab)));else if(overviewChanged)prepareSlide111(overview()?-1:1);else if(addressChanged&&!overview())prepareSlide111(Integer.signum(selected-renderedAddress));applyGlassBackground();if(newShell||tabChanged||!navAppearance.equals(homeMode()+"|"+accent()))updateNav();renderedTab=tab;renderedAddress=selected;
   if(root!=null){android.transition.TransitionManager.endTransitions(root);root.animate().cancel();root.setAlpha(1);root.setTranslationY(0);}scroll.removeAllViews();root=column();int side=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(720))/2);root.setPadding(side,dp(14),side,dp(26));scroll.addView(root,new FrameLayout.LayoutParams(-1,-2));syncSnow();
-  boolean animatePage=!newShell&&(tabChanged||addressChanged||renderedOverview!=overview());renderedOverview=overview();
+  boolean animatePage=!newShell&&(tabChanged||addressChanged||overviewChanged);renderedOverview=overview();
   boolean narrowHeader125=getResources().getConfiguration().screenWidthDp<440||getResources().getConfiguration().fontScale>1.15f;
   LinearLayout header=row();LinearLayout brand=row();ImageView bulb=new ImageView(this);bulb.setImageResource(R.drawable.ic_brand_bulb);bulb.setScaleType(ImageView.ScaleType.FIT_CENTER);
   int brandSize=tab==0&&narrowHeader125?21:26;
@@ -863,7 +864,8 @@ public class MainActivity extends Activity {
  Dialog updatePrompt126(String title,String msg,String positive,Runnable yes,String negative,Runnable no){
   final Dialog[] dialog=new Dialog[1];dialog[0]=sheet(title,msg,l->{if(positive!=null)add(l,sheetButton(positive,true,()->{dialog[0].dismiss();if(yes!=null)yes.run();}),12);if(negative!=null)add(l,sheetButton(negative,false,()->{dialog[0].dismiss();if(no!=null)no.run();}),6);});return dialog[0];
  }
- void updateOffer127(String title,String subtitle,String notes,String button,Runnable yes){final Dialog[] ref=new Dialog[1];ref[0]=sheet(title,subtitle,l->{add(l,sheetButton(button,true,()->{ref[0].dismiss();yes.run();}),10);add(l,sheetButton("Пізніше",false,()->ref[0].dismiss()),6);if(!notes.trim().isEmpty()){add(l,text("ЩО НОВОГО",12,DIM,true),14);add(l,text(notes,14,TEXT,false),5);}});}
+ private Dialog updateOffer132;boolean updateVisible132(){return foreground&&!isFinishing()&&!isDestroyed();}boolean updateOfferOpen132(){return updateOffer132!=null&&updateOffer132.isShowing();}
+ void updateOffer127(String title,String subtitle,String notes,String button,Runnable yes){if(!updateVisible132()||updateOfferOpen132())return;final Dialog[] ref=new Dialog[1];ref[0]=sheet(title,subtitle,l->{add(l,sheetButton(button,true,()->{ref[0].dismiss();yes.run();}),10);add(l,sheetButton("Пізніше",false,()->ref[0].dismiss()),6);if(!notes.trim().isEmpty()){add(l,text("ЩО НОВОГО",12,DIM,true),14);add(l,text(notes,14,TEXT,false),5);}});updateOffer132=ref[0];ref[0].setOnDismissListener(dialog->{if(updateOffer132==ref[0])updateOffer132=null;});}
  Dialog updateProgress126(String title,android.widget.LinearLayout progress,Runnable cancel){final Dialog[] dialog=new Dialog[1];dialog[0]=sheet(title,"",l->{for(int i=0;i<progress.getChildCount();i++){View child=progress.getChildAt(i);if(child instanceof TextView)((TextView)child).setTextColor(fg(TEXT));if(child instanceof ProgressBar)((ProgressBar)child).setProgressTintList(android.content.res.ColorStateList.valueOf(accent()));}add(l,progress,8);add(l,sheetButton("Скасувати",false,()->{cancel.run();dialog[0].dismiss();}),8);});return dialog[0];}
 
  private String installation(String key){String value=prefs.getString(key,"");if(!value.matches("[a-f0-9]{32}")){value=UUID.randomUUID().toString().replace("-","");prefs.edit().putString(key,value).apply();}return value;}
@@ -953,7 +955,7 @@ public class MainActivity extends Activity {
    updateReportCard(key);loadReports(r,g,"read",false);
   });dialog.setOnDismissListener(d->{if(key.equals(reportDetailKey)){reportDetailKey="";reportDetailSummary=null;reportDetailOn=null;reportDetailOff=null;reportDetailClear=null;}});
  }
- private final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){String id=i.getStringExtra("region");if(id!=null&&!busy){if(id.equals(region))loadCache(id);if(id.equals(region)||overview())refreshHome();}if(id!=null&&plannerRefresh150!=null)plannerRefresh150.run();}};
+ private final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){String id=i.getStringExtra("region");if(id!=null){if(id.equals(region))loadCache(id);if(id.equals(region)||overview())refreshHome();}if(id!=null&&plannerRefresh150!=null)plannerRefresh150.run();}};
  private android.net.ConnectivityManager.NetworkCallback networkCallback;
  private boolean watchingNetwork=false,offlineSeen=false;private long lastReconnect=0;
  private final Runnable networkRefresh=()->{if(!isDestroyed()&&!isFinishing()&&watchingNetwork&&Reliability.validatedInternet127(this)){long now=SystemClock.elapsedRealtime();if(now-lastReconnect<30000&&lastReconnect>0){handler.postDelayed(networkRefreshSafe(),30000-(now-lastReconnect));return;}lastReconnect=now;lastAttempt=0;offlineSeen=false;refreshHome();refresh(false,false);Alerts.configure(this,true);Alerts.status(this);}};
@@ -978,7 +980,7 @@ public class MainActivity extends Activity {
    if(result!=null&&"current".equals(Reliability.freshness(result,id,verified,System.currentTimeMillis())))HistoryStore.record(this,id,result);Reliability.diagnostic(this,diagnostic);
    }catch(Exception error){failure="Не вдалося оновити графік. Показуємо збережені дані.";}
    finally{final JSONObject r=result;final String o=origin,m=failure;final long at=verified;
-   runOnUiThread(()->{if(isDestroyed())return;busy=false;showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();if(r!=null){storeCache(id,r,o,at);ScheduleWidget.refresh(this);}if(region.equals(id)){message=m;refreshHome();}else{lastAttempt=0;refresh(false,false);}if(plannerRefresh150!=null)plannerRefresh150.run();});}
+   runOnUiThread(()->{if(isDestroyed())return;busy=false;showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();if(r!=null){storeCache(id,r,o,at);ScheduleWidget.refresh(this);}if(region.equals(id)){loadCache(id);message="current".equals(Reliability.freshness(data,region,fetched,System.currentTimeMillis()))?"":m;refreshHome();}else{lastAttempt=0;refresh(false,false);}if(plannerRefresh150!=null)plannerRefresh150.run();});}
 
   });
  }

@@ -116,8 +116,8 @@ final class Alerts {
  static synchronized void accept(Context c,String region,JSONObject d){accept(c,region,d,System.currentTimeMillis(),"");}
  static synchronized void accept(Context c,String region,JSONObject d,long verified,String etag){
   if(!region.equals(d.optString("regionId"))||publication(d)<=0)return;
-  JSONObject old=read(c,region);if(publication(old)>publication(d))return;
-  SharedPreferences p=cache(c);p.edit().putString("data_"+region,d.toString()).putLong("checked_"+region,verified).putString("etag_"+region,etag).apply();
+  JSONObject old=read(c,region);SharedPreferences p=cache(c);if(!RefreshPolicy132.prefer(publication(d),verified,publication(old),p.getLong("checked_"+region,0)))return;
+  p.edit().putString("data_"+region,d.toString()).putLong("checked_"+region,verified).putString("etag_"+region,etag).apply();
   if(!valid(d,region)||verified<=0||System.currentTimeMillis()-verified>Reliability.FRESH){status(c);ScheduleWidget.refresh(c);return;}
   if("current".equals(Reliability.freshness(d,region,verified,System.currentTimeMillis())))HistoryStore.record(c,region,d);
   for(JSONObject place:active(c)){

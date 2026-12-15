@@ -15,7 +15,7 @@ final class AddressSchedules {
   SharedPreferences p=Alerts.settings(c);JSONObject local=null;
   try{local=new JSONObject(p.getString("data_"+region,"{}"));}catch(Exception ignored){}
   long checked=p.getLong("fetched_"+region,0);JSONObject bg=Alerts.read(c,region);long b=Alerts.cache(c).getLong("checked_"+region,0);
-  if(Alerts.publication(bg)>0&&(Alerts.publication(bg)>Alerts.publication(local)||(Alerts.publication(bg)==Alerts.publication(local)&&b>=checked)))return new Snapshot(bg,b);
+  if(RefreshPolicy132.prefer(Alerts.publication(bg),b,Alerts.publication(local),checked))return new Snapshot(bg,b);
   return new Snapshot(local,checked);
  }
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
