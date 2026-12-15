@@ -72,7 +72,7 @@ install -m 0644 -- "$TMP/settlements.sqlite3" "$CACHE/.settlements-update"
 mv -f -- "$CACHE/.settlements-update" "$CACHE/settlements.sqlite3"
 systemctl start "$SERVICE"
 curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --max-time 10 "$HEALTH" -o "$TMP/health.json"
-"$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("ok") and d.get("settlements",{}).get("ukrainian",0)>=1000; print(json.dumps(d,ensure_ascii=False))' "$TMP/health.json"
+"$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("ok") and d.get("apiVersion")=="1.5.5" and d.get("settlements",{}).get("ukrainian",0)>=1000; print(json.dumps(d,ensure_ascii=False))' "$TMP/health.json"
 systemctl is-active --quiet "$SERVICE"
 CHANGED=0
 echo "Lampo update successful."

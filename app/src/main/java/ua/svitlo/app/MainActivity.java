@@ -1250,10 +1250,53 @@ public class MainActivity extends Activity {
   weighted(modes,sheetButton("Звичайний",!advanced,()->{if(advanced){dialog[0].dismiss();batterySimple124();}}),0);
   weighted(modes,sheetButton("Розширений",advanced,()->{if(!advanced){dialog[0].dismiss();batteryAdvanced124();}}),8);add(l,modes,4);
  }
+ private final class BatteryComparison133 {
+  final TextView summary; final TextView address; int index=selected;
+  double hours=Double.NaN;
+  final Runnable tick=new Runnable(){public void run(){if(!summary.isAttachedToWindow())return;if(foreground)render();summary.postDelayed(this,30000);}};
+  BatteryComparison133(LinearLayout panel){
+   add(panel,text("НАЙБЛИЖЧЕ ВІДКЛЮЧЕННЯ",11,DIM,true),12);
+   address=sheetButton("Обрати адресу",false,()->{
+    List<String> choices=new ArrayList<>();List<Integer> indexes=new ArrayList<>();
+    for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null){indexes.add(i);choices.add((i+1)+". "+placeName(p)+" · "+p.optString("group").replace("GPV",""));}}
+    if(choices.isEmpty()){Toast.makeText(MainActivity.this,"Спочатку додай адресу",Toast.LENGTH_SHORT).show();return;}
+    pick("Адреса для розрахунку","Графік цієї адреси буде використано для оцінки",choices,false,value->{int pos=choices.indexOf(value);if(pos>=0){index=indexes.get(pos);render();}});
+   });
+   add(panel,address,5);summary=text("",14,TEXT,false);add(panel,summary,6);
+   summary.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+    public void onViewAttachedToWindow(View v){summary.removeCallbacks(tick);tick.run();}
+    public void onViewDetachedFromWindow(View v){summary.removeCallbacks(tick);}
+   });
+  }
+  void update(double value){hours=value;render();}
+  void render(){
+   JSONObject p=addresses.optJSONObject(index);
+   if(p==null){setTextIfDifferent(address,"Обрати адресу");show("Додай адресу, щоб порівняти автономність із графіком.",DIM);return;}
+   String r=p.optString("region"),g=p.optString("group");
+   setTextIfDifferent(address,placeName(p)+" · "+g.replace("GPV","")+"  ▾");
+   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);AddressSchedules.Snapshot s=AddressSchedules.read(MainActivity.this,r);
+   if(!Reliability.validatedInternet127(MainActivity.this)||!"current".equals(Reliability.freshness(s.data,r,s.checked,now.toInstant().toEpochMilli()))||Reliability.suspended(s.data)){
+    show("Немає підтвердженого актуального графіка. Автономність розрахована окремо.",AMBER);return;
+   }
+   Autonomy133.Window w=Autonomy133.next(ScheduleData.slots(s.data,g,now.toLocalDate()),ScheduleData.slots(s.data,g,now.toLocalDate().plusDays(1)),now);
+   if(w.state==Autonomy133.State.UNKNOWN){show("Найближче відключення або його початок невідомі. Недостатньо підтверджених даних.",DIM);return;}
+   if(w.state==Autonomy133.State.NO_OUTAGE){show("У підтвердженому графіку до кінця завтра відключень немає.",DIM);return;}
+   DateTimeFormatter fmt=DateTimeFormatter.ofPattern("dd.MM HH:mm");
+   String span=(w.ongoing?"Залишок поточного відключення":"Наступне відключення")+" · "+w.start.atZone(Schedule.ZONE).format(fmt)+" – "+w.end.atZone(Schedule.ZONE).format(fmt);
+   String period=span+"\n"+(w.state==Autonomy133.State.PARTIAL?"Відомо щонайменше: ":"Тривалість: ")+runtime124(w.hours());
+   if(w.state==Autonomy133.State.PARTIAL){show(period+"\nЧас відновлення невідомий; повну достатність заряду визначити неможливо.",AMBER);return;}
+   if(!Double.isFinite(hours)){show(period+"\nВкажи заряд, ємність та споживання.",DIM);return;}
+   double margin=Autonomy133.margin(hours,w);
+   String assumption=w.ongoing?"":"\nЗа умови, що заряд на початок відключення не зміниться.";
+   if(margin>=0)show(period+"\nРозрахунково вистачить · запас "+runtime124(margin)+assumption,GREEN);
+   else show(period+"\nРозрахунково не вистачить · бракує "+runtime124(-margin)+assumption,AMBER);
+  }
+  void show(String value,int color){setTextIfDifferent(summary,value);summary.setTextColor(fg(color));}
+ }
  private void batterySimple124(){
   final Dialog[] dialog=new Dialog[1];dialog[0]=sheet("Калькулятор автономності","Дізнайся, на скільки приблизно вистачить зарядної станції або батареї.",l->{
    batteryMode124(l,false,dialog);
-   LinearLayout result=panel();result.setBackground(shape(0xff303137,20));add(result,text("ПРИБЛИЗНИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView runtime=text("—",31,GREEN,true),details=text("Вкажи ємність і обери пристрої",13,DIM,false);add(result,runtime,5);add(result,details,4);
+   LinearLayout result=panel();result.setBackground(shape(0xff303137,20));add(result,text("ПРИБЛИЗНИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView runtime=text("—",31,GREEN,true),details=text("Вкажи ємність і обери пристрої",13,DIM,false);add(result,runtime,5);add(result,details,4);BatteryComparison133 comparison=new BatteryComparison133(result);
    add(l,text("1. Яка ємність твоєї станції?",16,TEXT,true),15);add(l,text("Шукай число у Вт·год (Wh) на корпусі або в характеристиках. Це не потужність у ватах (W).",12,DIM,false),5);
    EditText capacity=decimal150("Ємність, Вт·год (Wh)",prefs.getString("batterySimpleCapacity124",""));add(l,capacity,6);
    for(int[] options:new int[][]{{256,512,1000},{1500,2000,3000}}){LinearLayout line=row();for(int wh:options)weighted(line,action(wh+" Wh",()->capacity.setText(String.valueOf(wh))),4);add(l,line,4);}
@@ -1271,7 +1314,7 @@ public class MainActivity extends Activity {
     double extra=other.getText().toString().trim().isEmpty()?0:decimalValue150(other);
     if(!Double.isFinite(extra)||extra<0)load=Double.NaN;else load+=extra;
     double wh=decimalValue150(capacity),percent=decimalValue150(charge),hours=EnergyEstimate150.hours(wh,load,percent,85);
-    runtime.setText(runtime124(hours));details.setText(Double.isFinite(hours)?String.format(Locale.ROOT,"Споживання ≈ %.0f Вт · ККД 85%%",load):load==0?"Обери хоча б один пристрій":"Перевір ємність, заряд та потужність");
+    runtime.setText(runtime124(hours));comparison.update(hours);details.setText(Double.isFinite(hours)?String.format(Locale.ROOT,"Споживання ≈ %.0f Вт · ККД 85%%",load):load==0?"Обери хоча б один пристрій":"Перевір ємність, заряд та потужність");
     prefs.edit().putString("batterySimpleCapacity124",capacity.getText().toString()).putString("batterySimpleCharge124",charge.getText().toString()).putString("batterySimpleOther124",other.getText().toString()).putInt("batterySimpleDevices124",bits).apply();SharedPreferences.Editor quantityPrefs=prefs.edit();for(int i=0;i<quantities.length;i++)quantityPrefs.putInt("batteryQuantity126_"+i,quantities[i]);quantityPrefs.apply();
    };
    recalc[0]=calc;for(EditText field:new EditText[]{capacity,charge,other})watchText(field,calc);for(Toggle device:devices)device.setOnCheckedChangeListener((view,on)->calc.run());calc.run();
@@ -1290,11 +1333,11 @@ public class MainActivity extends Activity {
     Toggle ah=alertSwitch("Ємність в А·год та напруга",profile==null?prefs.getBoolean("battery150_ah",false):profile.optBoolean("ah",false));add(form,ah,8);
     String[] labels={"Ємність","Номінальна напруга батареї, В","Загальне середнє споживання, Вт","Поточний заряд, %","ККД перетворення, %"};String[] defaults={"1000","12","150","100","90"};EditText[] f=new EditText[5];TextView[] headings=new TextView[5];
     for(int i=0;i<5;i++){headings[i]=text(labels[i],14,TEXT,true);add(form,headings[i],8);f[i]=decimal150(labels[i],profile==null?prefs.getString("battery150_"+BATTERY_KEYS150[i],defaults[i]):profile.optString(BATTERY_KEYS150[i],defaults[i]));add(form,f[i],3);}
-    LinearLayout estimate=panel();estimate.setBackground(shape(0xff303137,18));add(estimate,text("РОЗРАХУНКОВИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView result=text("",30,GREEN,true),energy=text("",13,DIM,false);add(estimate,result,5);add(estimate,energy,4);
+    LinearLayout estimate=panel();estimate.setBackground(shape(0xff303137,18));add(estimate,text("РОЗРАХУНКОВИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView result=text("",30,GREEN,true),energy=text("",13,DIM,false);add(estimate,result,5);add(estimate,energy,4);BatteryComparison133 comparison=new BatteryComparison133(estimate);
     Runnable calc=()->{
      boolean useAh=ah.isChecked();headings[0].setText(useAh?"Ємність, А·год":"Ємність, Вт·год");headings[1].setVisibility(useAh?View.VISIBLE:View.GONE);f[1].setVisibility(useAh?View.VISIBLE:View.GONE);
      double capacity=decimalValue150(f[0]);if(useAh)capacity=EnergyEstimate150.wattHours(capacity,decimalValue150(f[1]));
-     double hours=EnergyEstimate150.hours(capacity,decimalValue150(f[2]),decimalValue150(f[3]),decimalValue150(f[4]));
+     double hours=EnergyEstimate150.hours(capacity,decimalValue150(f[2]),decimalValue150(f[3]),decimalValue150(f[4]));comparison.update(hours);
      if(Double.isFinite(hours)){result.setText(runtime124(hours));energy.setText(String.format(Locale.ROOT,"Доступна енергія ≈ %.0f Вт·год · Навантаження %.1f Вт",EnergyEstimate150.usable(capacity,decimalValue150(f[3]),decimalValue150(f[4])),decimalValue150(f[2])));}else{result.setText("Перевір значення");energy.setText("Ємність і потужність > 0 · заряд 0–100% · ККД > 0–100%");}
      if(profile==null){SharedPreferences.Editor edit=prefs.edit().putBoolean("battery150_ah",useAh);for(int i=0;i<5;i++)edit.putString("battery150_"+BATTERY_KEYS150[i],f[i].getText().toString());edit.apply();}
      else try{profile.put("ah",useAh);for(int i=0;i<5;i++)profile.put(BATTERY_KEYS150[i],f[i].getText().toString());prefs.edit().putString("batteryProfiles150",profiles.toString()).apply();}catch(JSONException ignored){}

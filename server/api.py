@@ -24,6 +24,7 @@ from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
+from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -38,7 +39,8 @@ def path_for(region):
 
 def read(region):
     try:
-        return json.loads(path_for(region).read_text(encoding="utf-8"))
+        data=json.loads(path_for(region).read_text(encoding="utf-8"))
+        return data if isinstance(data,dict) and isinstance(data.get("fact"),dict) and isinstance(data["fact"].get("data"),dict) else None
     except (OSError,ValueError):
         return None
 
@@ -56,42 +58,65 @@ def store(region,data):
         if os.path.exists(name):
             os.unlink(name)
 
-async def refresh(session,region,op):
+def candidate_error(data,previous,now):
+    if not has_today(data,now):return "missing_today"
+    stamp=timestamp(data)
+    if not stamp:return "missing_timestamp"
+    if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
+    if not should_replace(previous,data,now):return "older_than_cache"
+    return ""
+
+async def refresh(session,region,op,monitor=None):
     now=now_kyiv()
     previous=read(region)
     candidates=[]
+    def start(key):
+        if monitor:monitor.start(region,key)
+    def finish(key,ok,code="",publication=0):
+        if monitor:monitor.finish(region,key,ok,code,publication)
     if region in FEEDS:
+        start("mirror")
         try:
-            candidates.append(await asyncio.wait_for(fetch_mirror(session,region,now),25))
+            data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
+            reason=candidate_error(data,previous,now)
+            finish("mirror",not reason,reason,timestamp(data))
+            if not reason:candidates.append(data)
         except Exception as exc:
+            finish("mirror",False,error_code(exc))
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
-    # Prefer existing mirrors. When unavailable, use only registered sources for the same operator.
-    if region not in ("crimea","sevastopol") and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not any(has_today(d,now) and timestamp(d)>0 and -300<=now.timestamp()-timestamp(d)<86400 and should_replace(previous,d,now) for d in candidates)):
-        for src in op.sources:
-            if isinstance(src,AddressSource):
-                continue
+    # Keep same-operator fallbacks and never overwrite a newer cache.
+    if region not in ("crimea","sevastopol") and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not candidates):
+        for i,src in enumerate(op.sources):
+            if isinstance(src,AddressSource):continue
+            key="operator:"+str(i)
+            start(key)
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
-                if has_today(data,now) and timestamp(data) and -300<=now.timestamp()-timestamp(data)<86400 and should_replace(previous,data,now):
+                reason=candidate_error(data,previous,now)
+                finish(key,not reason,reason,timestamp(data))
+                if not reason:
                     data["sourceKind"]="operator"
                     candidates.append(data)
                     break
             except Exception as exc:
+                finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     for data in sorted(candidates,key=timestamp,reverse=True):
-        if has_today(data,now) and timestamp(data)>0 and -300<=now.timestamp()-timestamp(data)<86400 and should_replace(previous,data,now):
-            data["checkedAt"]=int(now.timestamp())
+        if not candidate_error(data,previous,now):
+            data["checkedAt"]=int(now_kyiv().timestamp())
             data["scheduleSuspended"]=suspension(data)
             data["revision"]=revision(data)
             store(region,data)
+            finish(REGION,True,publication=timestamp(data))
             return True
     if previous and previous.get("lastUpdateStatus",{}).get("ok",True):
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
         previous["revision"]=revision(previous)
         store(region,previous)
+    finish(REGION,False,"no_usable_source")
     return False
 
 async def collector(app):
@@ -101,9 +126,11 @@ async def collector(app):
         while True:
             try:
                 async with gate:
-                    await refresh(app["session"],region,op)
-            except Exception:
-                LOG.exception("Collector failure: %s",region)
+                    app["monitor"].start(region,REGION)
+                    await refresh(app["session"],region,op,app["monitor"])
+            except Exception as exc:
+                app["monitor"].finish(region,REGION,False,error_code(exc))
+                LOG.error("Collector failure: %s (%s)",region,type(exc).__name__)
             await asyncio.sleep(max(POLL,op.poll_interval))
     tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
            if r in FEEDS or (o.available and not o.by_address)]
@@ -137,7 +164,7 @@ async def catalog(request):
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.1","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.5.5","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
@@ -429,6 +456,7 @@ async def lifecycle(app):
             await asyncio.gather(task,push_task,maintenance_task,return_exceptions=True)
             app["push"].db.close()
             app["devices"].db.close()
+            app["monitor"].close()
 
 @web.middleware
 async def access_control(request,handler):
@@ -443,6 +471,9 @@ async def access_control(request,handler):
         return reply({"error":message},code,{"Cache-Control":"no-store",**({"Retry-After":"60"} if code==429 else {})})
     if not limits.allow(("ip",ip),240,60):
         return deny(429,"Too many requests")
+    if request.path in ("/admin/operators","/admin/operators.json"):
+        if not limits.allow(("operator-admin",ip),30,60):return deny(429,"Too many requests")
+        return await handler(request)
     # A dedicated local web credential is read-only; never sent to browsers.
     web_secret=os.environ.get("LAMPO_WEB_TOKEN","")
     web_token=request.headers.get("X-Lampo-Web-Token","")
@@ -490,6 +521,10 @@ def create_app():
     app["address_gate"]=asyncio.Semaphore(2)
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
+    app["monitor"]=Monitor(CACHE/"operator-monitor.sqlite3")
+    app["monitor_config"]=configuration(OPS,FEEDS,AddressSource,POLL)
+    app.router.add_get("/admin/operators",dashboard)
+    app.router.add_get("/admin/operators.json",dashboard)
     app["reports"]=Reports(CACHE/"reports.sqlite3",public_counts=True)
     app["address_votes"]=AddressVotes(CACHE/"address-votes.sqlite3")
     app["houses"]=Reports(CACHE/"houses.sqlite3",threshold=5)
