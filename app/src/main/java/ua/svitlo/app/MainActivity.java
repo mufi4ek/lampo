@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
  int fg(int c){return theme.fg(c);}
  private int surface(int c){return theme.surface(c);}
  @Override protected void onSaveInstanceState(Bundle out){out.putInt("tab",tab);out.putBoolean("addressDetail",addressDetail);super.onSaveInstanceState(out);}
- private int dp(float v){return theme.dp(v);}
+ int dp(float v){return theme.dp(v);}
  GradientDrawable shape(int c,int r){return theme.shape(c,r);}
  TextView text(String s,int z,int c,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(z+(simpleHome()?2:0));t.setTextColor(fg(c));if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -387,8 +387,8 @@ public class MainActivity extends Activity {
   void enabled(boolean value){enableTree(this,value);}
  }
  private void enableTree(View v,boolean enabled){v.setEnabled(enabled);v.setAlpha(enabled?1f:.55f);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)enableTree(g.getChildAt(i),enabled);}}
- private EditText numberField(String hint,int value){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setHintTextColor(fg(DIM));e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);e.setTextColor(fg(TEXT));e.setTextSize(15);e.setPadding(dp(10),dp(7),dp(10),dp(7));e.setBackground(shape(0xff303137,12));e.setMinHeight(dp(48));e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});if(value>0)e.setText(String.valueOf(value));return e;}
- private int number(EditText e,int min,int max){int n=Integer.parseInt(e.getText().toString());if(n<min||n>max)throw new IllegalArgumentException();return n;}
+ EditText numberField(String hint,int value){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setHintTextColor(fg(DIM));e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);e.setTextColor(fg(TEXT));e.setTextSize(15);e.setPadding(dp(10),dp(7),dp(10),dp(7));e.setBackground(shape(0xff303137,12));e.setMinHeight(dp(48));e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});if(value>0)e.setText(String.valueOf(value));return e;}
+ int number(EditText e,int min,int max){int n=Integer.parseInt(e.getText().toString());if(n<min||n>max)throw new IllegalArgumentException();return n;}
  private void notificationSettings(int index){
   JSONObject entry=addresses.optJSONObject(index);if(entry==null)return;
   final Dialog[] d=new Dialog[1];d[0]=sheet("Сповіщення",placeName(entry)+" · Підчерга "+entry.optString("group").replace("GPV",""),l->{
@@ -545,7 +545,7 @@ public class MainActivity extends Activity {
   String address=shortAddress(a),g=a.optString("group").replace("GPV","");
   return address.isEmpty()?"Підчерга "+g:address+" · "+g;
  }
- private List<Integer> placeOrder(){List<Integer> order=new ArrayList<>();for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&a.optBoolean("pinned",false))order.add(i);}for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&!a.optBoolean("pinned",false))order.add(i);}return order;}
+ List<Integer> placeOrder(){List<Integer> order=new ArrayList<>();for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&a.optBoolean("pinned",false))order.add(i);}for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&!a.optBoolean("pinned",false))order.add(i);}return order;}
  private void placeCarousel(){
   LinearLayout heading=row();weighted(heading,text("Мої адреси",15,TEXT,true),0);
   TextView manage=text("Усі ›",13,AMBER,true);manage.setPadding(dp(12),dp(5),0,dp(5));manage.setOnClickListener(v->manageAddresses());heading.addView(manage,new LinearLayout.LayoutParams(-2,-2));add(root,heading,6);
@@ -1243,33 +1243,9 @@ public class MainActivity extends Activity {
  boolean calculatorForeground(){return foreground&&!isDestroyed()&&!isFinishing();}
  private void batteryCalculator150(){new BatteryCalculator(this).show();}
  private Runnable plannerRefresh150;
- private void calendarExport150(ZonedDateTime start,ZonedDateTime end){
-  if(!end.isAfter(start)||!end.isAfter(ZonedDateTime.now(Schedule.ZONE)))return;
-  Intent intent=new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI);
-  intent.putExtra(android.provider.CalendarContract.Events.TITLE,"Планове вікно зі світлом · ЛампоСвіт");
-  intent.putExtra(android.provider.CalendarContract.Events.DESCRIPTION,"За опублікованим графіком. Час може змінитися; перевір актуальні дані у застосунку.");
-  intent.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,start.toInstant().toEpochMilli());
-  intent.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,end.toInstant().toEpochMilli());
-  try{startActivity(intent);}catch(ActivityNotFoundException ex){Toast.makeText(this,"Немає застосунку календаря",Toast.LENGTH_LONG).show();}
- }
- private void planning(){
-  if(addresses.length()==0){Toast.makeText(this,"Спочатку додай адресу",Toast.LENGTH_SHORT).show();return;}
-  sheet("Планування зі світлом","Знайди спільний безперервний плановий проміжок сьогодні або завтра.",l->{
-   ArrayList<JSONObject> places=new ArrayList<>();ArrayList<Toggle> checks=new ArrayList<>();for(int i:placeOrder()){JSONObject p=addresses.optJSONObject(i);if(p==null)continue;Toggle t=alertSwitch(placeName(p)+" · "+p.optString("group").replace("GPV",""),i==selected);add(l,t,6);places.add(p);checks.add(t);}
-   add(l,text("Мінімальна тривалість (хв)",14,TEXT,true),12);EditText minutes=numberField("15–1440",60);minutes.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});minutes.setText(String.valueOf(prefs.getInt("planMinimum125",60)));add(l,minutes,6);
-   LinearLayout presets=column();for(int[] options:new int[][]{{15,30,60},{90,120,180}}){LinearLayout line=row();for(int n:options)weighted(line,action(n+" хв",()->minutes.setText(String.valueOf(n))),6);add(presets,line,4);}add(l,presets,4);
-   LinearLayout result=column();Runnable search=()->{
-    result.removeAllViews();int need;try{need=number(minutes,15,1440);}catch(Exception e){minutes.setError("15–1440 хв");return;}prefs.edit().putInt("planMinimum125",need).apply();
-    ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);ArrayList<int[]> schedules=new ArrayList<>();ArrayList<String> unavailable=new ArrayList<>();int count=0;for(int i=0;i<places.size();i++)if(checks.get(i).isChecked()){count++;JSONObject p=places.get(i);String region=p.optString("region"),g=p.optString("group");AddressSchedules.Snapshot s=AddressSchedules.read(this,region);if(!"current".equals(Reliability.freshness(s.data,region,s.checked,now.toInstant().toEpochMilli()))){unavailable.add(placeName(p));continue;}int[] today=ScheduleData.slots(s.data,g,now.toLocalDate()),tomorrow=ScheduleData.slots(s.data,g,now.toLocalDate().plusDays(1));if(!ScheduleWindow.hasData(today)&&!ScheduleWindow.hasData(tomorrow)){unavailable.add(placeName(p));continue;}int[] all=Arrays.copyOf(today,96);System.arraycopy(tomorrow,0,all,48,48);schedules.add(all);}
-    if(count==0){add(result,text("Обери хоча б одну адресу.",14,AMBER,true),6);return;}
-    if(!unavailable.isEmpty()){add(result,text("Немає підтверджених графіків: "+String.join(", ",unavailable)+". Спільний час не можна визначити.",14,AMBER,true),6);return;}
-    List<PowerPlanner.Window> windows=PowerPlanner.find(schedules,now,need);if(windows.isEmpty())add(result,text("Немає підтвердженого спільного проміжку потрібної тривалості.",14,DIM,false),8);
-    PowerPlanner.Window longest=null;for(PowerPlanner.Window window:windows){if(longest==null||Duration.between(window.start,window.end).compareTo(Duration.between(longest.start,longest.end))>0)longest=window;}if(longest!=null)add(result,text("Найдовший доступний проміжок: "+ScheduleWindow.duration(Duration.between(longest.start,longest.end).toMillis()),15,GREEN,true),8);
-    for(PowerPlanner.Window window:windows){LinearLayout box=panel();String start=window.start.format(DateTimeFormatter.ofPattern("dd.MM HH:mm")),end=window.end.format(DateTimeFormatter.ofPattern("dd.MM HH:mm"));add(box,text(start+" – "+end,15,GREEN,true),0);add(box,text(ScheduleWindow.duration(Duration.between(window.start,window.end).toMillis()),13,DIM,false),4);add(box,action("Додати до календаря",()->calendarExport150(window.start,window.end)),6);add(result,box,7);}
-    add(result,text("Лише опубліковані планові ON-інтервали. Можливі й невідомі години не враховано. Це не гарантія фактичного світла.",12,DIM,false),8);Motion.wire(result);Motion.enter(result,dp(5));
-   };plannerRefresh150=search;add(l,sheetButton("Знайти проміжки",true,search),10);add(l,result,8);search.run();for(Toggle check:checks)check.setOnCheckedChangeListener((v,on)->search.run());minutes.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence q,int a,int c,int f){}public void onTextChanged(CharSequence q,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){search.run();}});
-  }).setOnDismissListener(d->plannerRefresh150=null);
- }
+ void setPlannerRefresh(Runnable refresh){plannerRefresh150=refresh;}
+ void clearPlannerRefresh(Runnable owner){if(plannerRefresh150==owner)plannerRefresh150=null;}
+ private void planning(){new PlanningSheet(this).show();}
 
  private void sortAddresses(){sheet("Порядок адрес","Основна адреса завжди перша. Переміщуй інші адреси стрілками.",l->{Runnable[] draw=new Runnable[1];draw[0]=()->{l.removeAllViews();List<Integer> order=placeOrder();for(int pos=0;pos<order.size();pos++){int index=order.get(pos);JSONObject entry=addresses.optJSONObject(index);if(entry==null)continue;LinearLayout line=row();weighted(line,text(placeName(entry)+(entry.optBoolean("pinned")?" · Основна":""),15,TEXT,true),0);for(int delta:new int[]{-1,1}){int other=pos+delta;if(other<0||other>=order.size())continue;int target=order.get(other);JSONObject next=addresses.optJSONObject(target);if(entry.optBoolean("pinned")||next.optBoolean("pinned"))continue;TextView arrow=action(delta<0?"↑":"↓",()->{try{JSONObject current=addresses.optJSONObject(selected);addresses.put(index,next);addresses.put(target,entry);for(int k=0;k<addresses.length();k++)if(addresses.optJSONObject(k)==current)selected=k;persist();render();draw[0].run();}catch(Exception ignored){}});arrow.setContentDescription(delta<0?"Вище":"Нижче");fixed(line,arrow,48,48,4);}add(l,line,6);}Motion.wire(l);};draw[0].run();});}
  private int[] comparisonCells(JSONObject p,LocalDate day){String r=p.optString("region"),g=p.optString("group");AddressSchedules.Snapshot s=AddressSchedules.read(this,r);return "current".equals(Reliability.freshness(s.data,r,s.checked,System.currentTimeMillis()))?ScheduleData.slots(s.data,g,day):new int[48];}

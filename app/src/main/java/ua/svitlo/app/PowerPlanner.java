@@ -20,5 +20,10 @@ final class PowerPlanner {
   ZonedDateTime now=clock.withZoneSameInstant(Schedule.ZONE);LocalDate day=now.toLocalDate();Instant end=day.plusDays(1).atStartOfDay(Schedule.ZONE).toInstant(),cursor=day.atStartOfDay(Schedule.ZONE).toInstant(),current=now.toInstant();long[] result=new long[4];
   while(cursor.isBefore(end)){Instant next=cursor.plusSeconds(1800);if(next.isAfter(end))next=end;ZonedDateTime local=cursor.atZone(Schedule.ZONE);LocalDateTime a=local.toLocalDateTime(),b=a.plusMinutes(30);int state=today[local.getHour()*2+local.getMinute()/30];if(state<0||state>3||Schedule.ZONE.getRules().getValidOffsets(a).size()!=1||Schedule.ZONE.getRules().getValidOffsets(b).size()!=1)state=Schedule.UNKNOWN;Instant from=cursor.isBefore(current)?current:cursor;if(next.isAfter(from))result[state]+=Duration.between(from,next).getSeconds();cursor=next;}return result;
  }
+ static Window longest(List<Window> windows){
+  Window best=null;
+  for(Window w:windows)if(best==null||Duration.between(w.start,w.end).compareTo(Duration.between(best.start,best.end))>0)best=w;
+  return best;
+ }
  private PowerPlanner(){}
 }
