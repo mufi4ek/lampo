@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.zip.GZIPInputStream;
 
 final class Alerts {
- static final int PERIODIC=4101, NOW=4102, ALARM=4103;
+ static final int PERIODIC=4101, NOW=4102, ALARM=4103, STATUS_RESTORE=4104;
  static final String API="https://api.lampo.pp.ua/";
  static final String CHANNEL="lampo_schedule_v1";
  static final long MINUTE=60000L;
@@ -26,9 +26,19 @@ final class Alerts {
  static boolean enabled(JSONObject p){return p!=null&&p.optBoolean("notify",false);}
  static boolean allowed(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);return n!=null&&n.areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED);}
  static List<JSONObject> active(Context c){List<JSONObject> list=new ArrayList<>();JSONArray a=places(c);for(int i=0;i<a.length();i++){JSONObject p=a.optJSONObject(i);if(enabled(p))list.add(p);}return list;}
+ static void scheduleStatusRestore(Context c){
+  JobScheduler jobs=c.getSystemService(JobScheduler.class);if(jobs==null)return;
+  if(!settings(c).getBoolean("ongoing",true)||pinned(c)==null||!allowed(c)){jobs.cancel(STATUS_RESTORE);return;}
+  if(jobs.getPendingJob(STATUS_RESTORE)==null){
+   // Independent local-only retry: deliberately no network requirement.
+   jobs.schedule(new JobInfo.Builder(STATUS_RESTORE,new ComponentName(c,AlertJob.class))
+    .setMinimumLatency(5000).setOverrideDeadline(30000).build());
+  }
+ }
  static void configure(Context c,boolean immediate){
   JobScheduler jobs=c.getSystemService(JobScheduler.class);if(jobs==null)return;
   PushSync.schedule(c,immediate);
+  if(!settings(c).getBoolean("ongoing",true)||pinned(c)==null||!allowed(c))jobs.cancel(STATUS_RESTORE);
   if(regions(c).isEmpty()){jobs.cancel(PERIODIC);jobs.cancel(NOW);jobs.cancel(Reliability.SYNC_JOB);cancelAlarm(c);return;}
   ComponentName name=new ComponentName(c,AlertJob.class);
   long interval=(Reliability.saver(c)?60:15)*MINUTE;JobInfo existing=jobs.getPendingJob(PERIODIC);if(existing==null||existing.getIntervalMillis()!=interval)jobs.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(interval).setPersisted(true).build());
@@ -52,7 +62,8 @@ final class Alerts {
   NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null)return Long.MAX_VALUE;
   JSONObject p=pinned(c);
   if(!settings(c).getBoolean("ongoing",true)||p==null||!allowed(c)){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
-  channels(c);String region=p.optString("region"),group=p.optString("group");AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;long fetched=snapshot.checked;
+  channels(c);NotificationChannel statusChannel=n.getNotificationChannel(CHANNEL+"_status");if(statusChannel==null||statusChannel.getImportance()==NotificationManager.IMPORTANCE_NONE){n.cancel(STATUS_ID);return Long.MAX_VALUE;}
+  String region=p.optString("region"),group=p.optString("group");AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;long fetched=snapshot.checked;
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);long clock=now.toInstant().toEpochMilli();
   ScheduleWindow w=new ScheduleWindow(slots(d,now.toLocalDate(),group),slots(d,now.toLocalDate().plusDays(1),group),now.getHour()*2+now.getMinute()/30);
   String freshness=Reliability.freshness(d,region,fetched,clock);boolean offline=!Reliability.validatedInternet127(c);boolean fresh="current".equals(freshness)&&!offline&&!Reliability.suspended(d);boolean saved=!fresh&&Reliability.showSaved131(d,region,slots(d,now.toLocalDate(),group));
@@ -141,7 +152,7 @@ final class Alerts {
   scan(c);
  }
  static synchronized void scan(Context c){
-  long now=System.currentTimeMillis(),next=Long.MAX_VALUE;ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
+  long now=System.currentTimeMillis(),next=status(c);ZonedDateTime time=Instant.ofEpochMilli(now).atZone(Schedule.ZONE);
   for(JSONObject p:active(c)){
    String region=p.optString("region"),group=p.optString("group"),id=key(p);AddressSchedules.Snapshot snapshot=AddressSchedules.read(c,region);JSONObject d=snapshot.data;
    long checked=snapshot.checked;if(!"current".equals(Reliability.freshness(d,region,checked,now)))continue;
@@ -160,7 +171,7 @@ final class Alerts {
     }
    }
   }
-  clean(c);long statusNext=status(c);nextAlarm(c,Math.min(Math.min(next,statusNext),ScheduleWidget.nextUpdate(c)));ScheduleWidget.refresh(c);
+  clean(c);nextAlarm(c,Math.min(next,ScheduleWidget.nextUpdate(c)));ScheduleWidget.refresh(c);
  }
  static JSONObject fetch(Context c,String region)throws Exception{
   if(!region.matches("[a-z0-9-]{1,40}"))throw new IOException("Invalid region");
