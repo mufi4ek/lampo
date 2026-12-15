@@ -35,16 +35,16 @@ public class MainActivity extends Activity {
  @Override public void onDestroy(){clearSlide111();handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
  private boolean light(){return theme.light();}
  private int accent(){return theme.accent();}
- private int fg(int c){return theme.fg(c);}
+ int fg(int c){return theme.fg(c);}
  private int surface(int c){return theme.surface(c);}
  @Override protected void onSaveInstanceState(Bundle out){out.putInt("tab",tab);out.putBoolean("addressDetail",addressDetail);super.onSaveInstanceState(out);}
  private int dp(float v){return theme.dp(v);}
- private GradientDrawable shape(int c,int r){return theme.shape(c,r);}
- private TextView text(String s,int z,int c,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(z+(simpleHome()?2:0));t.setTextColor(fg(c));if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
- private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
- private void add(LinearLayout l,View v,int m){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(m);l.addView(v,p);}
- private LinearLayout panel(){LinearLayout l=column();l.setPadding(dp(16),dp(15),dp(16),dp(15));l.setBackground(shape(PANEL,20));return l;}
- private TextView action(String s,Runnable click){TextView b=text(s,14,AMBER,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(simpleHome()?56:48));b.setPadding(dp(8),dp(14),dp(8),dp(14));b.setBackground(shape(PANEL,14));b.setOnClickListener(v->click.run());return b;}
+ GradientDrawable shape(int c,int r){return theme.shape(c,r);}
+ TextView text(String s,int z,int c,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(z+(simpleHome()?2:0));t.setTextColor(fg(c));if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+ LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+ void add(LinearLayout l,View v,int m){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(m);l.addView(v,p);}
+ LinearLayout panel(){LinearLayout l=column();l.setPadding(dp(16),dp(15),dp(16),dp(15));l.setBackground(shape(PANEL,20));return l;}
+ TextView action(String s,Runnable click){TextView b=text(s,14,AMBER,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(simpleHome()?56:48));b.setPadding(dp(8),dp(14),dp(8),dp(14));b.setBackground(shape(PANEL,14));b.setOnClickListener(v->click.run());return b;}
  private void openOfficial(){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(site(region))));}catch(Exception e){message="Не вдалося відкрити браузер";render();}}
  private String[] groups(){String[] a=new String[12];for(int i=0;i<12;i++)a[i]=(i/2+1)+"."+(i%2+1);return a;}
  private final ExecutorService addressExecutor=Executors.newSingleThreadExecutor();
@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
   target.addView(bar,new FrameLayout.LayoutParams(dp(36),dp(4),Gravity.CENTER));body.addView(target,new LinearLayout.LayoutParams(-1,dp(24)));
   Motion.sheetDrag(target,dialog);
  }
- private Dialog sheet(String title,String subtitle,java.util.function.Consumer<LinearLayout> content){
+ Dialog sheet(String title,String subtitle,java.util.function.Consumer<LinearLayout> content){
   Dialog d=new Dialog(this);LinearLayout body=column();body.setPadding(dp(18),dp(10),dp(18),dp(20));body.setBackground(shape(0xff202126,26));
   addSheetHandle113(body,d);
   LinearLayout head=row();weighted(head,text(title,24,TEXT,true),0);TextView close=text("×",27,DIM,true);close.setGravity(Gravity.CENTER);close.setBackground(shape(0xff34353b,12));close.setContentDescription("Закрити");close.setOnClickListener(v->d.dismiss());fixed(head,close,48,48,6);add(body,head,2);
@@ -65,8 +65,8 @@ public class MainActivity extends Activity {
   content.accept(body);ScrollView wrap=new ScrollView(this){@Override protected void onMeasure(int w,int h){int max=(int)(getResources().getDisplayMetrics().heightPixels*.87f);super.onMeasure(w,View.MeasureSpec.makeMeasureSpec(Math.min(max,View.MeasureSpec.getSize(h)>0?View.MeasureSpec.getSize(h):max),View.MeasureSpec.AT_MOST));}};wrap.setFillViewport(false);wrap.addView(body,new FrameLayout.LayoutParams(-1,-2));d.setContentView(wrap);Window w=d.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
   Motion.wire(body);if(w!=null){w.setWindowAnimations(Motion.enabled(this)?R.style.LampoSheetAnimation:0);}d.show();if(w!=null){w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(560)),-2);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams a=w.getAttributes();a.dimAmount=.62f;w.setAttributes(a);}return d;
  }
- private TextView sheetButton(String title,boolean primary,Runnable click){TextView t=action(title,click);t.setTextSize(16);t.setBackground(shape(primary?AMBER:0xff303137,15));t.setTextColor(fg(primary?BG:TEXT));t.setMinHeight(dp(48));return t;}
- private void pick(String title,String subtitle,List<String> items,boolean search,java.util.function.Consumer<String> chosen){
+ TextView sheetButton(String title,boolean primary,Runnable click){TextView t=action(title,click);t.setTextSize(16);t.setBackground(shape(primary?AMBER:0xff303137,15));t.setTextColor(fg(primary?BG:TEXT));t.setMinHeight(dp(48));return t;}
+ void pick(String title,String subtitle,List<String> items,boolean search,java.util.function.Consumer<String> chosen){
   final Dialog[] ref=new Dialog[1];ref[0]=sheet(title,subtitle,body->{
    EditText query=new EditText(this);query.setSingleLine(true);query.setTextColor(fg(TEXT));query.setHintTextColor(DIM);query.setTextSize(16);query.setHint("Пошук");query.setPadding(dp(14),dp(10),dp(14),dp(10));query.setBackground(shape(0xff303137,13));if(search)add(body,query,12);
    List<String> visible=new ArrayList<>(items);ListView list=new ListView(this);list.setDividerHeight(1);list.setDivider(new android.graphics.drawable.ColorDrawable(0xff303137));list.setCacheColorHint(0);
@@ -426,7 +426,7 @@ public class MainActivity extends Activity {
   for(int k=history.length()-1;k>=Math.max(0,history.length()-60);k--){JSONObject e=history.optJSONObject(k);if(e==null)continue;LinearLayout card=panel();add(card,text(e.optString("title"),15,TEXT,true),0);add(card,text(e.optString("body"),13,DIM,false),5);add(card,text(Instant.ofEpochMilli(e.optLong("time")).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM · HH:mm")),11,DIM,false),7);add(l,card,7);}
   if(history.length()>0)add(l,sheetButton("Очистити історію",false,()->new AlertDialog.Builder(this).setTitle("Очистити історію?").setNegativeButton("Скасувати",null).setPositiveButton("Очистити",(d,w)->{NotificationLog.clear(this);ref[0].dismiss();notificationHistory();}).show()),10);
  });}
- private Toggle alertSwitch(String label,boolean value){return new Toggle(this,theme,label,value);}
+ Toggle alertSwitch(String label,boolean value){return new Toggle(this,theme,label,value);}
 
  private static final String[] PLACE_ICONS={"home","work","village","person","dog","cat","shop","heart","family","school","car","hospital","star","pin"};
  private static final String[] PLACE_LABELS={"Дім","Робота","Село","Людина","Песик","Котик","Магазин","Серце","Родина","Навчання","Авто","Лікарня","Зірка","Місце"};
@@ -434,7 +434,7 @@ public class MainActivity extends Activity {
  private static final String[] COLOR_LABELS={"Жовтий","Помаранчевий","Червоний","Рожевий","Фіолетовий","Синій","Блакитний","Зелений","Салатовий","Білий"};
  private int placeColor(JSONObject a){int value=a.optInt("iconColor",AMBER);for(int c:PLACE_COLORS)if(c==value)return c;return AMBER;}
  private String placeIcon(JSONObject a){String icon=a.optString("icon","pin");if(icon.equals("man")||icon.equals("woman"))return "person";if(icon.equals("hamster"))return "shop";return Arrays.asList(PLACE_ICONS).contains(icon)?icon:"pin";}
- private String placeName(JSONObject a){String title=a.optString("name","").trim();return title.isEmpty()?a.optString("address",regionName(a.optString("region","kyiv-region"))):title;}
+ String placeName(JSONObject a){String title=a.optString("name","").trim();return title.isEmpty()?a.optString("address",regionName(a.optString("region","kyiv-region"))):title;}
  private String placeDetail(JSONObject a){return a.optString("address")+" · "+a.optString("group").replace("GPV","");}
  private void pinPlace(int index){JSONObject a=addresses.optJSONObject(index);if(a==null)return;boolean enable=!a.optBoolean("pinned",false);try{for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null)p.put("pinned",enable&&i==index);}}catch(JSONException ignored){}placesOffset=0;placesScroll=null;persist();render();Toast.makeText(this,enable?"Закріплено як основну адресу":"Адресу відкріплено",Toast.LENGTH_SHORT).show();}
  private void menuAction108(LinearLayout menu,String glyph,String label,int color,Runnable click){
@@ -603,9 +603,9 @@ public class MainActivity extends Activity {
  private JSONObject fact(){return data==null?null:data.optJSONObject("fact");}
  private int[] slots(LocalDate day){return ScheduleData.slots(data,group,day);}
  private int color(int s){return s==Schedule.ON?GREEN:s==Schedule.OFF?RED:s==Schedule.MAYBE?AMBER:DIM;}
- private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
- private void weighted(LinearLayout l,View v,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(gap);l.addView(v,p);}
- private void fixed(LinearLayout l,View v,int w,int h,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(w),dp(h));p.leftMargin=dp(gap);l.addView(v,p);}
+ LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+ void weighted(LinearLayout l,View v,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(gap);l.addView(v,p);}
+ void fixed(LinearLayout l,View v,int w,int h,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(w),dp(h));p.leftMargin=dp(gap);l.addView(v,p);}
  private void centerAdd(LinearLayout l,View v,int w,int h,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(w<0?w:dp(w),h<0?h:dp(h));p.topMargin=dp(gap);p.gravity=Gravity.CENTER_HORIZONTAL;l.addView(v,p);}
  private GradientDrawable gradient(int a,int b,int radius){if(theme.glass())return theme.gloss(a,b,radius);GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{surface(a),surface(b)});d.setCornerRadius(dp(radius));return d;}
  private int tint(int s){return s==Schedule.ON?0xff1b3629:s==Schedule.OFF?0xff42252b:s==Schedule.MAYBE?0xff3c3322:0xff292b32;}
@@ -675,7 +675,7 @@ public class MainActivity extends Activity {
  }
  private FrameLayout pageFrame,pageHost111,navTrack111;private View navIndicator111;private ScrollView outgoing111;private int slideDirection111,navActive111=-1,overviewOffset114;private LinearLayout shellFrame,navFrame;private ProgressBar progressStrip;private final LinearLayout[] navItems=new LinearLayout[3];private final Glyph[] navIcons=new Glyph[3];private final TextView[] navLabels=new TextView[3];private int renderedTab=-1,renderedAddress=-2;private String navAppearance="";
  private String visualKey(){if(overview())return overviewKey();if(group.isEmpty())return "empty";ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);LocalDate date=now.toLocalDate();int[] a=slots(date),b=slots(date.plusDays(1));int at=now.getHour()*2+now.getMinute()/30;String fresh=Reliability.freshness(data,region,fetched,System.currentTimeMillis());int[] previous=HistoryStore.previous(this,region,group,date,a),nextPrevious=HistoryStore.previous(this,region,group,date.plusDays(1),b);int active="current".equals(fresh)?a[at]:Schedule.UNKNOWN,begin=at,end=at+1;while(begin>0&&a[begin-1]==active&&previous[begin-1]==previous[at])begin--;while(end<48&&a[end]==active&&previous[end]==previous[at])end++;JSONObject attention=data==null?null:data.optJSONObject("attention"),st=data==null?null:data.optJSONObject("lastUpdateStatus");return region+"|"+group+"|"+selected+"|"+date+"|"+at+"|"+Reliability.validatedInternet127(this)+"|"+fresh+"|"+Arrays.toString(a)+"|"+Arrays.toString(b)+"|"+Arrays.toString(previous)+"|"+Arrays.toString(nextPrevious)+"|"+active+"|"+("current".equals(fresh)?begin+":"+end:"")+"|"+(attention==null?"":attention.optString("text"))+"|"+(st==null?"":st.optString("status"))+"|"+message;}
- private void setTextIfDifferent(TextView v,String value){if(v!=null&&!value.contentEquals(v.getText())){v.setText(value);if(v==weatherChip150||v==sunText150||v==liveWindow125)Motion.refresh(v);}}
+ void setTextIfDifferent(TextView v,String value){if(v!=null&&!value.contentEquals(v.getText())){v.setText(value);if(v==weatherChip150||v==sunText150||v==liveWindow125)Motion.refresh(v);}}
  private void updateMetadata(){JSONObject f=fact();String updated=f==null?"":f.optString("update","");setTextIfDifferent(livePublication,("observed".equals(data==null?"":data.optString("publicationKind"))?"Зафіксовано застосунком: ":"Оператор оновив: ")+(updated.isEmpty()?"невідомо":updated));setTextIfDifferent(liveVerified,"Остання успішна перевірка: "+(fetched==0?"ще немає даних":Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))));setTextIfDifferent(liveReload,busy&&showRefreshProgress?"Оновлення…":"Оновити ↻");if(progressStrip!=null){progressStrip.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent()));progressStrip.setVisibility(busy&&showRefreshProgress&&foreground&&tab==0?View.VISIBLE:View.GONE);}}
  private void updateLive(){if(root==null||tab!=0||outgoing111!=null)return;updateWeather150();if(overview()){if(!visualKey().equals(lastVisualKey))render();return;}if(group.isEmpty())return;if(!visualKey().equals(lastVisualKey)){render();return;}ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;
   if(liveIntervalClock!=null){String value="Зараз · "+now.format(DateTimeFormatter.ofPattern("HH:mm"));if(!value.contentEquals(liveIntervalClock.getText()))liveIntervalClock.setText(value);}
@@ -1235,125 +1235,13 @@ public class MainActivity extends Activity {
  private void sunCard150(){homeSun121=new SunPanel121();sunText150=homeSun121.countdown;sunArc150=homeSun121.arc;add(root,homeSun121,9);updateWeather150();}
  private void statsCard150(ZonedDateTime now){if(!"current".equals(Reliability.freshness(data,region,fetched,System.currentTimeMillis())))return;int[] cells=slots(now.toLocalDate());LinearLayout card=panel();add(card,text("Статистика за сьогодні",15,TEXT,true),0);add(card,text("Є: "+hoursLabel(ScheduleWindow.count(cells,Schedule.ON))+" · Немає: "+hoursLabel(ScheduleWindow.count(cells,Schedule.OFF)),14,TEXT,false),5);add(card,text("Можливо: "+hoursLabel(ScheduleWindow.count(cells,Schedule.MAYBE))+" · Невідомо: "+hoursLabel(ScheduleWindow.count(cells,Schedule.UNKNOWN)),12,DIM,false),4);add(root,card,9);}
  private void othersCard150(){if(addresses.length()<2)return;LinearLayout card=panel();add(card,text("Інші адреси",15,TEXT,true),0);ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);for(int i:placeOrder()){if(i==selected)continue;JSONObject e=addresses.optJSONObject(i);if(e==null)continue;int[] cells=comparisonCells(e,now.toLocalDate());int state=cells[now.getHour()*2+now.getMinute()/30];LinearLayout line=row();weighted(line,text(placeName(e),14,TEXT,false),0);line.addView(text(shortState(state),12,color(state),true));line.setMinimumHeight(dp(44));line.setOnClickListener(v->{addressDetail=true;selectAddress(i);});add(card,line,3);}add(root,card,9);}
- private EditText decimal150(String hint,String value){EditText f=numberField(hint,0);f.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});f.setText(value);return f;}
- private double decimalValue150(EditText f){try{return Double.parseDouble(f.getText().toString().replace(',','.'));}catch(Exception e){return Double.NaN;}}
- private static final String[] BATTERY_KEYS150={"capacity","voltage","load","charge","efficiency"};
- private JSONArray batteryProfiles150(){try{return new JSONArray(prefs.getString("batteryProfiles150","[]"));}catch(JSONException e){return new JSONArray();}}
- private void batteryCalculator150(){batterySimple124();}
- private String runtime124(double hours){
-  if(!Double.isFinite(hours))return "—";
-  long mins=(long)Math.floor(hours*60);
-  return mins==0&&hours>0?"Менше 1 хв":mins/60+" год "+mins%60+" хв";
- }
- private void batteryMode124(LinearLayout l,boolean advanced,Dialog[] dialog){
-  LinearLayout modes=row();
-  weighted(modes,sheetButton("Звичайний",!advanced,()->{if(advanced){dialog[0].dismiss();batterySimple124();}}),0);
-  weighted(modes,sheetButton("Розширений",advanced,()->{if(!advanced){dialog[0].dismiss();batteryAdvanced124();}}),8);add(l,modes,4);
- }
- private final class BatteryComparison133 {
-  final TextView summary; final TextView address; int index=selected;
-  double hours=Double.NaN;
-  final Runnable tick=new Runnable(){public void run(){if(!summary.isAttachedToWindow())return;if(foreground)render();summary.postDelayed(this,30000);}};
-  BatteryComparison133(LinearLayout panel){
-   add(panel,text("НАЙБЛИЖЧЕ ВІДКЛЮЧЕННЯ",11,DIM,true),12);
-   address=sheetButton("Обрати адресу",false,()->{
-    List<String> choices=new ArrayList<>();List<Integer> indexes=new ArrayList<>();
-    for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null){indexes.add(i);choices.add((i+1)+". "+placeName(p)+" · "+p.optString("group").replace("GPV",""));}}
-    if(choices.isEmpty()){Toast.makeText(MainActivity.this,"Спочатку додай адресу",Toast.LENGTH_SHORT).show();return;}
-    pick("Адреса для розрахунку","Графік цієї адреси буде використано для оцінки",choices,false,value->{int pos=choices.indexOf(value);if(pos>=0){index=indexes.get(pos);render();}});
-   });
-   add(panel,address,5);summary=text("",14,TEXT,false);add(panel,summary,6);
-   summary.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
-    public void onViewAttachedToWindow(View v){summary.removeCallbacks(tick);tick.run();}
-    public void onViewDetachedFromWindow(View v){summary.removeCallbacks(tick);}
-   });
-  }
-  void update(double value){hours=value;render();}
-  void render(){
-   JSONObject p=addresses.optJSONObject(index);
-   if(p==null){setTextIfDifferent(address,"Обрати адресу");show("Додай адресу, щоб порівняти автономність із графіком.",DIM);return;}
-   String r=p.optString("region"),g=p.optString("group");
-   setTextIfDifferent(address,placeName(p)+" · "+g.replace("GPV","")+"  ▾");
-   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);AddressSchedules.Snapshot s=AddressSchedules.read(MainActivity.this,r);
-   if(!Reliability.validatedInternet127(MainActivity.this)||!"current".equals(Reliability.freshness(s.data,r,s.checked,now.toInstant().toEpochMilli()))||Reliability.suspended(s.data)){
-    show("Немає підтвердженого актуального графіка. Автономність розрахована окремо.",AMBER);return;
-   }
-   Autonomy133.Window w=Autonomy133.next(ScheduleData.slots(s.data,g,now.toLocalDate()),ScheduleData.slots(s.data,g,now.toLocalDate().plusDays(1)),now);
-   if(w.state==Autonomy133.State.UNKNOWN){show("Найближче відключення або його початок невідомі. Недостатньо підтверджених даних.",DIM);return;}
-   if(w.state==Autonomy133.State.NO_OUTAGE){show("У підтвердженому графіку до кінця завтра відключень немає.",DIM);return;}
-   DateTimeFormatter fmt=DateTimeFormatter.ofPattern("dd.MM HH:mm");
-   String span=(w.ongoing?"Залишок поточного відключення":"Наступне відключення")+" · "+w.start.atZone(Schedule.ZONE).format(fmt)+" – "+w.end.atZone(Schedule.ZONE).format(fmt);
-   String period=span+"\n"+(w.state==Autonomy133.State.PARTIAL?"Відомо щонайменше: ":"Тривалість: ")+runtime124(w.hours());
-   if(w.state==Autonomy133.State.PARTIAL){show(period+"\nЧас відновлення невідомий; повну достатність заряду визначити неможливо.",AMBER);return;}
-   if(!Double.isFinite(hours)){show(period+"\nВкажи заряд, ємність та споживання.",DIM);return;}
-   double margin=Autonomy133.margin(hours,w);
-   String assumption=w.ongoing?"":"\nЗа умови, що заряд на початок відключення не зміниться.";
-   if(margin>=0)show(period+"\nРозрахунково вистачить · запас "+runtime124(margin)+assumption,GREEN);
-   else show(period+"\nРозрахунково не вистачить · бракує "+runtime124(-margin)+assumption,AMBER);
-  }
-  void show(String value,int color){setTextIfDifferent(summary,value);summary.setTextColor(fg(color));}
- }
- private void batterySimple124(){
-  final Dialog[] dialog=new Dialog[1];dialog[0]=sheet("Калькулятор автономності","Дізнайся, на скільки приблизно вистачить зарядної станції або батареї.",l->{
-   batteryMode124(l,false,dialog);
-   LinearLayout result=panel();result.setBackground(shape(0xff303137,20));add(result,text("ПРИБЛИЗНИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView runtime=text("—",31,GREEN,true),details=text("Вкажи ємність і обери пристрої",13,DIM,false);add(result,runtime,5);add(result,details,4);BatteryComparison133 comparison=new BatteryComparison133(result);
-   add(l,text("1. Яка ємність твоєї станції?",16,TEXT,true),15);add(l,text("Шукай число у Вт·год (Wh) на корпусі або в характеристиках. Це не потужність у ватах (W).",12,DIM,false),5);
-   EditText capacity=decimal150("Ємність, Вт·год (Wh)",prefs.getString("batterySimpleCapacity124",""));add(l,capacity,6);
-   for(int[] options:new int[][]{{256,512,1000},{1500,2000,3000}}){LinearLayout line=row();for(int wh:options)weighted(line,action(wh+" Wh",()->capacity.setText(String.valueOf(wh))),4);add(l,line,4);}
-   add(l,text("2. Скільки заряду залишилось?",16,TEXT,true),15);EditText charge=decimal150("Заряд, %",prefs.getString("batterySimpleCharge124","100"));add(l,charge,5);
-   LinearLayout charges=row();for(int percent:new int[]{25,50,75,100})weighted(charges,action(percent+"%",()->charge.setText(String.valueOf(percent))),4);add(l,charges,4);
-   add(l,text("3. Що буде працювати від батареї?",16,TEXT,true),15);add(l,text("Потужності нижче — приблизні приклади. Заміни їх фактичними значеннями в розширеному режимі, якщо вони відомі.",12,DIM,false),5);
-   String[] names={"Wi-Fi роутер","LED-лампа","Зарядка телефона","Ноутбук","Телевізор","Холодильник (середнє)"};int[] watts={10,10,15,60,80,60};
-   Toggle[] devices=new Toggle[names.length];int mask=prefs.getInt("batterySimpleDevices124",0);
-   int[] quantities=new int[names.length];Runnable[] recalc=new Runnable[1];
-   for(int i=0;i<names.length;i++){final int index=i;quantities[i]=Math.max(1,Math.min(20,prefs.getInt("batteryQuantity126_"+i,1)));LinearLayout line=row();devices[i]=alertSwitch(names[i]+" · ~"+watts[i]+" Вт",(mask&(1<<i))!=0);weighted(line,devices[i],0);TextView qty=text(String.valueOf(quantities[i]),14,TEXT,true);qty.setGravity(Gravity.CENTER);
-    fixed(line,action("−",()->{quantities[index]=Math.max(1,quantities[index]-1);qty.setText(String.valueOf(quantities[index]));if(recalc[0]!=null)recalc[0].run();}),40,48,2);fixed(line,qty,24,48,1);fixed(line,action("+",()->{quantities[index]=Math.min(20,quantities[index]+1);qty.setText(String.valueOf(quantities[index]));devices[index].setChecked(true);if(recalc[0]!=null)recalc[0].run();}),40,48,1);add(l,line,4);}
-   add(l,text("Інші пристрої разом, Вт (необов’язково)",13,TEXT,true),10);EditText other=decimal150("0",prefs.getString("batterySimpleOther124",""));add(l,other,4);
-   Runnable calc=()->{
-    int bits=0;double load=0;for(int i=0;i<devices.length;i++)if(devices[i].isChecked()){bits|=1<<i;load+=watts[i]*quantities[i];}
-    double extra=other.getText().toString().trim().isEmpty()?0:decimalValue150(other);
-    if(!Double.isFinite(extra)||extra<0)load=Double.NaN;else load+=extra;
-    double wh=decimalValue150(capacity),percent=decimalValue150(charge),hours=EnergyEstimate150.hours(wh,load,percent,85);
-    runtime.setText(runtime124(hours));comparison.update(hours);details.setText(Double.isFinite(hours)?String.format(Locale.ROOT,"Споживання ≈ %.0f Вт · ККД 85%%",load):load==0?"Обери хоча б один пристрій":"Перевір ємність, заряд та потужність");
-    prefs.edit().putString("batterySimpleCapacity124",capacity.getText().toString()).putString("batterySimpleCharge124",charge.getText().toString()).putString("batterySimpleOther124",other.getText().toString()).putInt("batterySimpleDevices124",bits).apply();SharedPreferences.Editor quantityPrefs=prefs.edit();for(int i=0;i<quantities.length;i++)quantityPrefs.putInt("batteryQuantity126_"+i,quantities[i]);quantityPrefs.apply();
-   };
-   recalc[0]=calc;for(EditText field:new EditText[]{capacity,charge,other})watchText(field,calc);for(Toggle device:devices)device.setOnCheckedChangeListener((view,on)->calc.run());calc.run();
-   add(l,text("Розрахунок орієнтовний: фактичне споживання, стан батареї та власне споживання станції можуть змінити результат. Потужність запуску приладів не враховано.",12,DIM,false),12);add(l,result,12);
-  });
- }
- private void batteryAdvanced124(){
-  final Dialog[] dialog=new Dialog[1];dialog[0]=sheet("Калькулятор автономності","Точніші параметри та збережені профілі.",l->{
-   batteryMode124(l,true,dialog);
-   JSONArray profiles=batteryProfiles150();LinearLayout form=column();add(l,form,6);
-   final int[] active={Math.max(0,Math.min(profiles.length(),prefs.getInt("batteryActive150",0)))};
-   Runnable[] draw=new Runnable[1];draw[0]=()->{
-    form.removeAllViews();JSONObject profile=active[0]==0?null:profiles.optJSONObject(active[0]-1);
-    String name=profile==null?"Без профілю":profile.optString("name","Профіль");
-    add(form,sheetButton(name+"  ▾",false,()->{List<String> names=new ArrayList<>();names.add("0. Без профілю");for(int i=0;i<profiles.length();i++)names.add((i+1)+". "+profiles.optJSONObject(i).optString("name"));pick("Профілі батарей","Обери збережені параметри",names,false,value->{active[0]=names.indexOf(value);prefs.edit().putInt("batteryActive150",active[0]).apply();draw[0].run();});}),4);
-    Toggle ah=alertSwitch("Ємність в А·год та напруга",profile==null?prefs.getBoolean("battery150_ah",false):profile.optBoolean("ah",false));add(form,ah,8);
-    String[] labels={"Ємність","Номінальна напруга батареї, В","Загальне середнє споживання, Вт","Поточний заряд, %","ККД перетворення, %"};String[] defaults={"1000","12","150","100","90"};EditText[] f=new EditText[5];TextView[] headings=new TextView[5];
-    for(int i=0;i<5;i++){headings[i]=text(labels[i],14,TEXT,true);add(form,headings[i],8);f[i]=decimal150(labels[i],profile==null?prefs.getString("battery150_"+BATTERY_KEYS150[i],defaults[i]):profile.optString(BATTERY_KEYS150[i],defaults[i]));add(form,f[i],3);}
-    LinearLayout estimate=panel();estimate.setBackground(shape(0xff303137,18));add(estimate,text("РОЗРАХУНКОВИЙ ЧАС РОБОТИ",11,DIM,true),0);TextView result=text("",30,GREEN,true),energy=text("",13,DIM,false);add(estimate,result,5);add(estimate,energy,4);BatteryComparison133 comparison=new BatteryComparison133(estimate);
-    Runnable calc=()->{
-     boolean useAh=ah.isChecked();headings[0].setText(useAh?"Ємність, А·год":"Ємність, Вт·год");headings[1].setVisibility(useAh?View.VISIBLE:View.GONE);f[1].setVisibility(useAh?View.VISIBLE:View.GONE);
-     double capacity=decimalValue150(f[0]);if(useAh)capacity=EnergyEstimate150.wattHours(capacity,decimalValue150(f[1]));
-     double hours=EnergyEstimate150.hours(capacity,decimalValue150(f[2]),decimalValue150(f[3]),decimalValue150(f[4]));comparison.update(hours);
-     if(Double.isFinite(hours)){result.setText(runtime124(hours));energy.setText(String.format(Locale.ROOT,"Доступна енергія ≈ %.0f Вт·год · Навантаження %.1f Вт",EnergyEstimate150.usable(capacity,decimalValue150(f[3]),decimalValue150(f[4])),decimalValue150(f[2])));}else{result.setText("Перевір значення");energy.setText("Ємність і потужність > 0 · заряд 0–100% · ККД > 0–100%");}
-     if(profile==null){SharedPreferences.Editor edit=prefs.edit().putBoolean("battery150_ah",useAh);for(int i=0;i<5;i++)edit.putString("battery150_"+BATTERY_KEYS150[i],f[i].getText().toString());edit.apply();}
-     else try{profile.put("ah",useAh);for(int i=0;i<5;i++)profile.put(BATTERY_KEYS150[i],f[i].getText().toString());prefs.edit().putString("batteryProfiles150",profiles.toString()).apply();}catch(JSONException ignored){}
-    };
-    for(EditText field:f)watchText(field,calc);ah.setOnCheckedChangeListener((v,on)->calc.run());calc.run();
-    add(form,sheetButton("+ Новий профіль",false,()->{
-     if(profiles.length()>=20){Toast.makeText(this,"Максимум 20 профілів",Toast.LENGTH_SHORT).show();return;}
-     final EditText label=new EditText(this);label.setSingleLine(true);label.setHint("Назва профілю");label.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
-     new AlertDialog.Builder(this).setTitle("Новий профіль батареї").setView(label).setNegativeButton("Скасувати",null).setPositiveButton("Створити",(d,w)->{String title=label.getText().toString().trim();if(title.isEmpty())return;try{JSONObject item=new JSONObject().put("name",title).put("ah",ah.isChecked());for(int i=0;i<5;i++)item.put(BATTERY_KEYS150[i],f[i].getText().toString());profiles.put(item);active[0]=profiles.length();prefs.edit().putString("batteryProfiles150",profiles.toString()).putInt("batteryActive150",active[0]).apply();draw[0].run();}catch(JSONException ignored){}}).show();
-    }),8);
-    if(profile!=null)add(form,sheetButton("Видалити профіль",false,()->new AlertDialog.Builder(this).setTitle("Видалити профіль?").setMessage(name).setNegativeButton("Скасувати",null).setPositiveButton("Видалити",(d,w)->{profiles.remove(active[0]-1);active[0]=0;prefs.edit().putString("batteryProfiles150",profiles.toString()).putInt("batteryActive150",0).apply();draw[0].run();}).show()),4);
-    add(form,text("Вт·год = А·год × номінальна напруга. Доступна енергія = ємність × частка заряду × ККД. Час = доступна енергія ÷ середнє навантаження. Це оцінка, а не вимірювання; пускові навантаження не враховано.",12,DIM,false),8);add(form,estimate,12);
-   };draw[0].run();
-  });
- }
-
+ EditText decimal150(String hint,String value){EditText f=numberField(hint,0);f.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});f.setText(value);return f;}
+ double decimalValue150(EditText f){try{return Double.parseDouble(f.getText().toString().replace(',','.'));}catch(Exception e){return Double.NaN;}}
+ // Narrow package-private host bridge for the standalone calculator.
+ JSONArray calculatorAddresses(){return addresses;}
+ int calculatorSelected(){return selected;}
+ boolean calculatorForeground(){return foreground&&!isDestroyed()&&!isFinishing();}
+ private void batteryCalculator150(){new BatteryCalculator(this).show();}
  private Runnable plannerRefresh150;
  private void calendarExport150(ZonedDateTime start,ZonedDateTime end){
   if(!end.isAfter(start)||!end.isAfter(ZonedDateTime.now(Schedule.ZONE)))return;
@@ -1405,7 +1293,7 @@ public class MainActivity extends Activity {
  private final Runnable apiPreferenceRefresh=()->{if(!isDestroyed()){Alerts.configure(this,true);lastAttempt=0;refresh(false,false);}};
  private void saveAddressPreference(){prefs.edit().putString("addresses",addresses.toString()).apply();addressPreferencesDirty=true;handler.removeCallbacks(applyAddressPreferences);handler.postDelayed(applyAddressPreferences,350);}
  private void flushAddressPreferences(){if(!addressPreferencesDirty||prefs==null)return;addressPreferencesDirty=false;handler.removeCallbacks(applyAddressPreferences);persist();Alerts.configure(this,true);}
- private void watchText(EditText e,Runnable run){e.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){run.run();}public void afterTextChanged(android.text.Editable e){}});}
+ void watchText(EditText e,Runnable run){e.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){run.run();}public void afterTextChanged(android.text.Editable e){}});}
  private boolean saveNumber(JSONObject target,String key,EditText input,int min,int max){try{int n=number(input,min,max);target.put(key,n);input.setError(null);return true;}catch(Exception e){return false;}}
  private LocalDate calendarDate;
  private void calendarPage(){
