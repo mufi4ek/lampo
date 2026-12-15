@@ -134,7 +134,7 @@ final class Alerts {
   if(!"current".equals(fresh)&&!"suspended".equals(fresh)){status(c);ScheduleWidget.refresh(c);return;}
   AddressSchedules.Snapshot best=AddressSchedules.read(c,region);
   if(publication(best.data)>publication(d)||publication(best.data)==publication(d)&&best.checked>verified){scan(c);return;}
-  if("current".equals(fresh))HistoryStore.record(c,region,d);
+  if("current".equals(fresh))HistoryStore.record(c,region,d,verified);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);
    boolean combinedChange=false;
