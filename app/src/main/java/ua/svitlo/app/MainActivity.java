@@ -184,11 +184,14 @@ public class MainActivity extends Activity {
  }
  private JSONArray addressRules150(){try{return new JSONArray(prefs.getString("addressRules150","[]"));}catch(JSONException e){return new JSONArray();}}
  private String timeRule150(int minute){return String.format(Locale.ROOT,"%02d:%02d",minute/60,minute%60);}
- private void applyAddressRules150(){
-  if(prefs==null||!foreground||prefs.getBoolean("autoLocation150",false)||!prefs.getBoolean("autoSchedule150",false))return;
+ private AddressRules150.Event latestAddressRule148(){
   List<AddressRules150.Rule> rules=new ArrayList<>();JSONArray raw=addressRules150();
   for(int i=0;i<raw.length();i++){JSONObject o=raw.optJSONObject(i);if(o==null)continue;String address=o.optString("address");boolean exists=false;for(int j=0;j<addresses.length();j++){JSONObject a=addresses.optJSONObject(j);if(a!=null&&address.equals(Alerts.key(a)))exists=true;}if(exists)rules.add(new AddressRules150.Rule(o.optString("id"),address,o.optInt("minute",-1),o.optInt("days",0)));}
-  AddressRules150.Event event=AddressRules150.latest(rules,LocalDateTime.now(Schedule.ZONE));if(event==null||event.key().equals(prefs.getString("autoScheduleEvent150","")))return;
+  return AddressRules150.latest(rules,LocalDateTime.now(Schedule.ZONE));
+ }
+ private void applyAddressRules150(){
+  if(prefs==null||!foreground||prefs.getBoolean("autoLocation150",false)||!prefs.getBoolean("autoSchedule150",false))return;
+  AddressRules150.Event event=latestAddressRule148();if(event==null||event.key().equals(prefs.getString("autoScheduleEvent150","")))return;
   prefs.edit().putString("autoScheduleEvent150",event.key()).apply();
   for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a==null||!event.rule.address.equals(Alerts.key(a)))continue;if(i!=selected||overview()){autoSelecting150=true;try{addressDetail=true;selectAddress(i);}finally{autoSelecting150=false;}}break;}
  }
@@ -216,8 +219,10 @@ public class MainActivity extends Activity {
  private android.location.LocationListener autoListener150;
  private android.location.LocationManager autoManager150;
  private long locationEpoch150,lastGeoAttempt150;
- private boolean geoBusy150,autoSelecting150,manualLocationOverride150;
- private String locationStatus150="Геолокація (Beta) · очікуємо точне місце",lastGeoKey150="";
+ private boolean geoBusy150,autoSelecting150;
+ private final AutoAddress148 autoAddress148=new AutoAddress148();
+ private Runnable geoTimeout148;
+ private String locationStatus150="Геолокація (Beta) · очікуємо точне місце";
  private TextView locationLabel150;
  private android.location.Location lastGeoFix150;
  private boolean locationPermission150(){return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
@@ -226,13 +231,14 @@ public class MainActivity extends Activity {
   sheet("Автовибір за геолокацією","Експериментальна функція",l->{
    add(l,text("Лише коли застосунок відкритий. Системний геокодер визначає адресу, а ЛампоСвіт порівнює її зі збереженими адресами на телефоні. Координати не зберігаються та не передаються до API ЛампоСвіт. Системний геокодер може використовувати інтернет.",14,DIM,false),8);
    Toggle toggle=alertSwitch("Автоматично обирати графік",prefs.getBoolean("autoLocation150",false));
-   toggle.setOnCheckedChangeListener((v,on)->{SharedPreferences.Editor edit=prefs.edit().putBoolean("autoLocation150",on);if(on)edit.putBoolean("autoSchedule150",false).remove("autoScheduleEvent150");edit.apply();manualLocationOverride150=false;lastGeoKey150="";if(!on){stopLocation150();return;}if(locationPermission150())startLocation150();else requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_AUTO150);});add(l,toggle,10);
-   add(l,text("Потрібен точний збіг населеного пункту, вулиці, будинку та області. Якщо адреса невідома або є кілька підчерг, поточний графік не зміниться. Ручний вибір діє до зміни визначеної адреси.",13,DIM,false),8);
+   toggle.setOnCheckedChangeListener((v,on)->{SharedPreferences.Editor edit=prefs.edit().putBoolean("autoLocation150",on);if(on)edit.putBoolean("autoSchedule150",false).remove("autoScheduleEvent150");edit.apply();autoAddress148.reset();if(!on){stopLocation150();return;}if(locationPermission150())startLocation150();else requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_AUTO150);});add(l,toggle,10);
+   add(l,text("Потрібен точний збіг населеного пункту, вулиці, будинку та області. Якщо адреса невідома або є кілька підчерг, поточний графік не зміниться. Для перемикання потрібні два незалежні точні визначення тієї самої адреси. Ручний вибір діє до підтвердженої зміни місця.",13,DIM,false),8);
    add(l,sheetButton("Знайти нову адресу",false,this::askLocation),8);
   }).setOnDismissListener(d->render());
  }
  private void stopLocation150(){
-  locationEpoch150++;geoBusy150=false;lastGeoFix150=null;lastGeoAttempt150=0;
+  locationEpoch150++;geoBusy150=false;lastGeoFix150=null;lastGeoAttempt150=0;autoAddress148.clearPending();
+  if(geoTimeout148!=null){handler.removeCallbacks(geoTimeout148);geoTimeout148=null;}
   if(autoManager150!=null&&autoListener150!=null)try{autoManager150.removeUpdates(autoListener150);}catch(Exception ignored){}
   autoListener150=null;autoManager150=null;
  }
@@ -248,32 +254,32 @@ public class MainActivity extends Activity {
   boolean started=false;
   for(String provider:new String[]{android.location.LocationManager.GPS_PROVIDER,android.location.LocationManager.NETWORK_PROVIDER})try{
    if(!autoManager150.isProviderEnabled(provider))continue;
-   autoManager150.requestLocationUpdates(provider,30000L,25f,autoListener150,Looper.getMainLooper());started=true;
+   autoManager150.requestLocationUpdates(provider,Reliability.saver(this)?120000L:60000L,0f,autoListener150,Looper.getMainLooper());started=true;
    android.location.Location cached=autoManager150.getLastKnownLocation(provider);if(cached!=null)autoGeocode150(cached);
   }catch(Exception ignored){}
   if(!started){stopLocation150();locationMessage150("служба геолокації недоступна");}
  }
  private void autoGeocode150(android.location.Location fix){
-  if(!foreground||!locationPermission150()||!prefs.getBoolean("autoLocation150",false)||geoBusy150||fix==null||!fix.hasAccuracy()||fix.getAccuracy()>35)return;
+  if(!foreground||!locationPermission150()||!prefs.getBoolean("autoLocation150",false)||geoBusy150||fix==null||!fix.hasAccuracy())return;
   long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
-  if(age<0||age>90000000000L)return;
+  if(!AutoAddress148.eligible(fix.getAccuracy(),age))return;
   long now=SystemClock.elapsedRealtime();
   if(lastGeoAttempt150>0&&now-lastGeoAttempt150<30000)return;
-  if(lastGeoFix150!=null&&lastGeoFix150.distanceTo(fix)<25&&now-lastGeoAttempt150<180000)return;
+  if(lastGeoFix150!=null&&fix.getElapsedRealtimeNanos()<=lastGeoFix150.getElapsedRealtimeNanos())return;
+  if(!autoAddress148.pending()&&lastGeoFix150!=null&&lastGeoFix150.distanceTo(fix)<25&&now-lastGeoAttempt150<180000)return;
   if(!android.location.Geocoder.isPresent()){locationMessage150("геокодер недоступний");return;}
   lastGeoAttempt150=now;lastGeoFix150=new android.location.Location(fix);geoBusy150=true;long epoch=locationEpoch150;
   android.location.Geocoder geocoder=new android.location.Geocoder(this,Locale.forLanguageTag("uk"));
   java.util.function.Consumer<List<android.location.Address>> done=list->runOnUiThread(()->{
-   if(epoch!=locationEpoch150||isDestroyed()||!foreground)return;geoBusy150=false;
+   if(epoch!=locationEpoch150||isDestroyed()||!foreground||!geoBusy150)return;geoBusy150=false;
+   if(geoTimeout148!=null){handler.removeCallbacks(geoTimeout148);geoTimeout148=null;}
    if(!prefs.getBoolean("autoLocation150",false)||!locationPermission150())return;
-   if(list==null||list.isEmpty()){locationMessage150("адресу не визначено");return;}
+   if(list==null||list.isEmpty()){autoAddress148.clearPending();locationMessage150("адресу не визначено");return;}
    android.location.Address a=list.get(0);
    String city=a.getLocality(),street=a.getThoroughfare(),house=a.getSubThoroughfare(),admin=a.getAdminArea();
-   if(!"UA".equalsIgnoreCase(a.getCountryCode())||!LocationMatch150.complete(admin,city,street,house)){locationMessage150("адресу будинку не підтверджено");return;}
+   if(!"UA".equalsIgnoreCase(a.getCountryCode())||!LocationMatch150.complete(admin,city,street,house)){autoAddress148.clearPending();locationMessage150("адресу будинку не підтверджено");return;}
    String key=LocationMatch150.key(admin,city,street,house);
-   if(!lastGeoKey150.isEmpty()&&!lastGeoKey150.equals(key))manualLocationOverride150=false;
-   lastGeoKey150=key;
-   if(manualLocationOverride150){locationMessage150("обрано вручну");return;}
+   if(!autoAddress148.observe(key,SystemClock.elapsedRealtime(),fix.getElapsedRealtimeNanos())){locationMessage150(autoAddress148.manualOverride()?"обрано вручну":"очікуємо повторне підтвердження адреси");return;}
    int match=-1;String identity="";
    for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p==null||p.optBoolean("groupOnly",false))continue;
     if(!LocationMatch150.matches(admin,city,street,house,p.optString("region"),p.optString("city"),p.optString("street"),p.optString("house")))continue;
@@ -285,7 +291,7 @@ public class MainActivity extends Activity {
    locationMessage150("обрано "+placeName(addresses.optJSONObject(match)));
    if(match!=selected||overview()){autoSelecting150=true;try{addressDetail=true;selectAddress(match);}finally{autoSelecting150=false;}}
   });
-  handler.postDelayed(()->{if(epoch==locationEpoch150&&geoBusy150){locationEpoch150++;geoBusy150=false;locationMessage150("не вдалося визначити адресу");}},20000);
+  geoTimeout148=()->{if(epoch==locationEpoch150&&geoBusy150){locationEpoch150++;geoBusy150=false;autoAddress148.clearPending();locationMessage150("не вдалося визначити адресу");}geoTimeout148=null;};handler.postDelayed(geoTimeout148,20000);
   try{
    if(Build.VERSION.SDK_INT>=33)geocoder.getFromLocation(fix.getLatitude(),fix.getLongitude(),1,new android.location.Geocoder.GeocodeListener(){
     @Override public void onGeocode(List<android.location.Address> list){done.accept(list);}
@@ -371,7 +377,7 @@ public class MainActivity extends Activity {
   if(!started)deadline[0].run();
  }
  private void persist(){prefs.edit().putString("addresses",addresses.toString()).putInt("selectedAddress",selected).putString("group",group).apply();Alerts.configure(this,false);Alerts.scan(this);ScheduleWidget.refresh(this);Alerts.status(this);}
- private void selectAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;if(!autoSelecting150)manualLocationOverride150=true;selected=i;group=a.optString("group","");String next=a.optString("region","kyiv-region");boolean changed=!next.equals(region);if(changed){region=next;loadCache(region);lastAttempt=0;message="";}
+ private void selectAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;if(!autoSelecting150){autoAddress148.manual();if(prefs.getBoolean("autoSchedule150",false)){AddressRules150.Event event=latestAddressRule148();if(event!=null)prefs.edit().putString("autoScheduleEvent150",event.key()).apply();}}selected=i;group=a.optString("group","");String next=a.optString("region","kyiv-region");boolean changed=!next.equals(region);if(changed){region=next;loadCache(region);lastAttempt=0;message="";}
   prefs.edit().putString("addresses",addresses.toString()).putInt("selectedAddress",selected).putString("group",group).apply();render();
   addressPreferencesDirty=true;handler.removeCallbacks(applyAddressPreferences);handler.postDelayed(applyAddressPreferences,outgoing111!=null?390:0);
   if(changed||fetched==0)refresh(false,false);
@@ -981,7 +987,7 @@ public class MainActivity extends Activity {
   if(!foreground||isDestroyed()||isFinishing()||changed.isEmpty())return;
   if(changed.contains(region))loadCache(region);
   if(RenderBatch147.affectsHome(changed,region,overview()))refreshHome();
-  if(plannerRefresh150!=null)plannerRefresh150.run();
+  if(this.plannerRefresh150!=null)this.plannerRefresh150.run();
  };
  private final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
   if(foreground&&renderBatch147.add(i.getStringExtra("region")))handler.postDelayed(applyCacheEvents147,80);
