@@ -32,7 +32,8 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){prefs=getSharedPreferences("lampa",MODE_PRIVATE);theme=new LampoTheme(this,prefs);if(light())setTheme(android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(state);if(getResources().getConfiguration().smallestScreenWidthDp<600)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);if(state!=null){tab=state.getInt("tab",0);addressDetail=state.getBoolean("addressDetail",false);}group=prefs.getString("group","");source=prefs.getString("source","");try{addresses=new JSONArray(prefs.getString("addresses","[]"));}catch(Exception ignored){} selected=prefs.getInt("selectedAddress",-1);for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null&&p.optBoolean("pinned",false)){selected=i;break;}}JSONObject initial=addresses.optJSONObject(selected);if(initial!=null)group=initial.optString("group","");else if(addresses.length()>0){selected=0;initial=addresses.optJSONObject(0);if(initial!=null)group=initial.optString("group","");}fetched=prefs.getLong("fetched",0);try{data=new JSONObject(prefs.getString("data","{}"));}catch(Exception ignored){}JSONObject e=addresses.optJSONObject(selected);region=e==null?"kyiv-region":e.optString("region","kyiv-region");if(!prefs.contains("data_kyiv-region")&&data!=null&&"kyiv-region".equals(data.optString("regionId"))){storeCache("kyiv-region",data,source,fetched);}loadCache(region);render();if(state==null)launchBulb();handler.post(()->{if(!isDestroyed()){Alerts.configure(this,true);refresh(false,false);refreshOverview(false);if(!handleWidget(getIntent()))handleShared(getIntent());}});}
  @Override public void onResume(){super.onResume();foreground=true;if(prefs!=null)Alerts.status(this);startLocation150();applyAddressRules150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(!Updates.resume(this,executor)&&Reliability.validatedInternet127(this)&&prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){Updates.check(this,executor,false);}}if(prefs!=null&&RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),Reliability.poll(this)))refresh(false,false);}
  @Override public void onPause(){clearSlide111();flushAddressPreferences();foreground=false;stopLocation150();showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();handler.removeCallbacks(ticker);stopNetwork();super.onPause();}
- @Override public void onDestroy(){cancelRender147();clearSlide111();plannerRefresh150=null;handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
+ @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){weatherMemo151.clear();slotMemo151.clear();}}
+ @Override public void onDestroy(){weatherMemo151.clear();slotMemo151.clear();cancelRender147();clearSlide111();plannerRefresh150=null;handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
  private boolean light(){return theme.light();}
  private int accent(){return theme.accent();}
  int fg(int c){return theme.fg(c);}
@@ -607,7 +608,8 @@ public class MainActivity extends Activity {
  private String csrfRegion="";
  private JSONObject addressPost(String form)throws Exception{if(csrf.isEmpty()||!lookupRegion.equals(csrfRegion)){csrf=pageToken(addressHttp(site(lookupRegion),null,3*1024*1024));csrfRegion=lookupRegion;}try{JSONObject r=new JSONObject(addressHttp(ajax(lookupRegion),form,8*1024*1024));if(!r.optBoolean("result",false))throw new IOException("DTEK returned no result");return r;}catch(Exception e){csrf="";throw e;}}
  private JSONObject fact(){return data==null?null:data.optJSONObject("fact");}
- private int[] slots(LocalDate day){return ScheduleData.slots(data,group,day);}
+ private final SlotMemo151 slotMemo151=new SlotMemo151();
+ private int[] slots(LocalDate day){return slotMemo151.get(data,group,day,()->ScheduleData.slots(data,group,day));}
  private int color(int s){return s==Schedule.ON?GREEN:s==Schedule.OFF?RED:s==Schedule.MAYBE?AMBER:DIM;}
  LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
  void weighted(LinearLayout l,View v,int gap){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(gap);l.addView(v,p);}
@@ -1090,8 +1092,7 @@ public class MainActivity extends Activity {
  private void updatePlanning125(){if(liveWindow125==null||liveRemaining125==null)return;ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);if(!"current".equals(Reliability.freshness(data,region,fetched,now.toInstant().toEpochMilli()))){setTextIfDifferent(liveWindow125,"Немає актуального графіка");setTextIfDifferent(liveRemaining125,"Залишок часу невідомий");return;}int[] today=slots(now.toLocalDate()),next=slots(now.toLocalDate().plusDays(1));int[] all=Arrays.copyOf(today,96);System.arraycopy(next,0,all,48,48);List<PowerPlanner.Window> windows=PowerPlanner.find(Collections.singletonList(all),now,1);if(windows.isEmpty())setTextIfDifferent(liveWindow125,"Немає відомого вікна зі світлом");else{PowerPlanner.Window w=windows.get(0);DateTimeFormatter fmt=DateTimeFormatter.ofPattern("dd.MM HH:mm");setTextIfDifferent(liveWindow125,w.start.format(fmt)+" – "+w.end.format(fmt)+" · "+duration125(Duration.between(w.start,w.end).toMinutes()));}long[] left=PowerPlanner.remainingToday(today,now);long known=left[Schedule.ON]+left[Schedule.OFF],unknown=left[Schedule.UNKNOWN]+left[Schedule.MAYBE];String value=known==0?"До кінця дня: недостатньо даних":"До кінця дня зі світлом за графіком: "+duration125(left[Schedule.ON]/60);if(unknown>0&&known>0)value+=" · Неповні дані";setTextIfDifferent(liveRemaining125,value);}
 
  private final ExecutorService weatherWorker150=Executors.newFixedThreadPool(2);
- private final Map<String,JSONObject> weatherCache150=new HashMap<>();
- private final Map<String,Long> weatherCacheStamp121=new HashMap<>();
+ private final ParsedMemo151<JSONObject> weatherMemo151=new ParsedMemo151<>(8,2L*1024*1024);
  private final Map<String,Long> weatherAttempt150=new HashMap<>();
  private final Set<String> weatherPending150=new HashSet<>(),weatherFailed113=new HashSet<>();
  private final Map<String,LinkedHashSet<Runnable>> weatherListeners113=new HashMap<>();
@@ -1128,9 +1129,9 @@ public class MainActivity extends Activity {
 
  private String weatherName150(String id){int i=Arrays.asList(cityIds150).indexOf(id);return i<0?prefs.getString("weatherName108_"+id,"Населений пункт"):cityNames150[i];}
  private JSONObject weatherData150(String id){
-  if(!WeatherSync121.valid(id))return null;long stamp=prefs.getLong("weatherReceived121_"+id,0);
-  if(!weatherCache150.containsKey(id)||!Objects.equals(weatherCacheStamp121.get(id),stamp)){JSONObject value=WeatherSync121.cached(this,id);if(value!=null){weatherCache150.put(id,value);weatherCacheStamp121.put(id,stamp);}}
-  return weatherCache150.get(id);
+  if(!WeatherSync121.valid(id))return null;
+  String raw=prefs.getString("weatherData150_"+id,"");
+  return weatherMemo151.get(id,raw,value->{try{return new JSONObject(value);}catch(JSONException e){return null;}});
  }
  private JSONObject currentWeather121(JSONObject data){
   if(data==null)return null;JSONObject current=data.optJSONObject("current"),best=current;long now=System.currentTimeMillis(),distance=Long.MAX_VALUE;
@@ -1159,7 +1160,7 @@ public class MainActivity extends Activity {
    JSONObject value=null;try{value=WeatherSync121.refresh(this,city,force);}catch(Exception ignored){}
    final JSONObject result=value;runOnUiThread(()->{
     weatherPending150.remove(city);LinkedHashSet<Runnable> listeners=weatherListeners113.remove(city);if(isDestroyed())return;weatherAttempt150.put(city,SystemClock.elapsedRealtime());
-    if(result!=null){weatherFailed113.remove(city);weatherCache150.put(city,result);weatherCacheStamp121.put(city,prefs.getLong("weatherReceived121_"+city,0));}else weatherFailed113.add(city);
+    if(result!=null){weatherFailed113.remove(city);weatherMemo151.remove(city);}else weatherFailed113.add(city);
     if(city.equals(weatherCity150()))updateWeather150();if(listeners!=null)for(Runnable listener:listeners)listener.run();
    });
   });
@@ -1234,7 +1235,9 @@ public class MainActivity extends Activity {
  private SunArc150 sunArc150;
  private final class SunPanel121 extends LinearLayout{
   final TextView title,countdown,event,riseLabel,setLabel,note;final SunArc150 arc;JSONObject data;
-  final Runnable tick= new Runnable(){public void run(){if(isAttachedToWindow()){update(data);postDelayed(this,30000);}}};
+  private boolean ownClock(){return this!=homeSun121&&isAttachedToWindow()&&getWindowVisibility()==View.VISIBLE;}
+  final Runnable tick= new Runnable(){public void run(){if(ownClock()){update(data);postDelayed(this,30000);}}};
+  private void syncClock(){removeCallbacks(tick);if(ownClock()){update(data);postDelayed(tick,30000);}}
   SunPanel121(){super(MainActivity.this);setOrientation(VERTICAL);setPadding(dp(15),dp(14),dp(15),dp(14));setBackground(shape(PANEL,20));
    add(this,text("Схід і захід сонця",14,TEXT,true),0);
    LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);LinearLayout words=column();title=text("Дані про сонце",12,DIM,true);countdown=text("—",27,AMBER,true);add(words,title,0);add(words,countdown,2);weighted(head,words,0);
@@ -1243,7 +1246,8 @@ public class MainActivity extends Activity {
    LinearLayout times=row();riseLabel=text("Схід  —",13,TEXT,true);setLabel=text("Захід  —",13,TEXT,true);setLabel.setGravity(Gravity.END);weighted(times,riseLabel,0);weighted(times,setLabel,0);add(this,times,2);
    note=text("",11,DIM,false);add(this,note,7);
   }
-  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();removeCallbacks(tick);postDelayed(tick,30000);}
+  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();syncClock();}
+  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(tick!=null)syncClock();}
   @Override protected void onDetachedFromWindow(){removeCallbacks(tick);super.onDetachedFromWindow();}
   void update(JSONObject value){
    data=value;Instant[] t=sunTimes121(data);Instant next=t[2];boolean sunrise=t[3]!=null;setTextIfDifferent(title,next==null?"Час сонця недоступний":sunrise?"До сходу сонця":"До заходу сонця");
