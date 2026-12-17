@@ -49,3 +49,11 @@ jobs:
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py
           python3 -m unittest discover -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test shared PWA schedule contract
+        run: |
+          javac -d /tmp/lampo-web-contract app/src/main/java/ua/svitlo/app/Schedule.java tests/WebContract152Test.java
+          java -ea -cp /tmp/lampo-web-contract ua.svitlo.app.WebContract152Test
+          node --test pwa/tests/*.test.mjs
