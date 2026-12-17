@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#171a20"><meta name="description" content="Планові графіки відключень · ЛампоСвіт"><title>ЛампоСвіт</title><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./style.css"></head>
+<body><header><a href="./" class="brand">Лампо<span>Світ</span></a><button id="refresh">Оновити ↻</button></header>
+<main><p class="muted">Веб-версія 1.7.0 · графік не підтверджує фактичний стан світла.</p>
+<section class="panel" aria-labelledby="savedTitle"><h2 id="savedTitle">Мої адреси та підчерги</h2><div id="places"></div>
+<form id="add"><label>Область / оператор<select id="region" required></select></label><label>Підчерга<select id="group" required></select></label><label>Назва (тільки на цьому пристрої)<input id="label" maxlength="60" placeholder="Дім"></label><button type="submit">Додати</button></form></section>
+<p id="status" role="status" aria-live="polite"></p><div id="schedule"></div><section class="panel legend"><h2>Позначення</h2><span class="s1">Є світло за графіком</span><span class="s2">Відключення</span><span class="s3">Можливе</span><span class="s0">Немає даних</span></section>
+<p class="muted">Адреси зберігаються локально у браузері. Синхронізація облікових записів і Web Push ще не підключені.</p></main><script type="module" src="./app.mjs"></script></body></html>

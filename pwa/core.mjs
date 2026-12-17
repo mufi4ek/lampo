@@ -1,0 +1,48 @@
+// Pure schedule contract: same four half-hour states as Android Schedule.java.
+const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Kyiv",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+export const GROUP=/^GPV[0-9]{1,4}(?:\.[0-9]{1,2})?$/;
+export const REGION=/^[a-z0-9-]{1,64}$/;
+export const names=["Немає даних","Світло за графіком","Відключення","Можливе відключення"];
+export function kyiv(ms){const p=Object.fromEntries(fmt.formatToParts(ms).map(x=>[x.type,x.value]));return {day:p.year+"-"+p.month+"-"+p.day,hour:+p.hour,minute:+p.minute};}
+export function nextDay(day){return new Date(Date.parse(day+"T00:00:00Z")+86400000).toISOString().slice(0,10);}
+export function half(s,h){if(h!==0&&h!==1)return 0;if(typeof s!=="string")return 0;if(/^s[0-3]{2}$/.test(s))return +s[h+1];return +(({yes:"11",no:"22",maybe:"33",first:"21",second:"12",mfirst:"31",msecond:"13"})[s]?.[h]||0);}
+export function slots(data,group,day){
+ const a=Array(48).fill(0);
+ for(const [key,groups] of Object.entries(data?.fact?.data||{})){
+  const ms=Number(key)*1000;if(!Number.isFinite(ms)||Math.abs(ms)>8640000000000000||kyiv(ms).day!==day)continue;
+  const hours=groups?.[group];if(!hours||typeof hours!=="object")continue;
+  for(let i=0;i<24;i++){a[2*i]=half(hours[i+1],0);a[2*i+1]=half(hours[i+1],1);}break;
+ }return a;
+}
+export function publication(data){
+ const m=/^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})$/.exec(data?.fact?.update||data?.fact?.updateFact||"");if(!m)return 0;
+ const [_,d,mo,y,h,mi]=m, wall=Date.UTC(+y,+mo-1,+d,+h,+mi);
+ const day=y+"-"+mo+"-"+d;
+ // Kyiv modern offsets; select earlier occurrence for an ambiguous fall-back hour.
+ for(const offset of [3,2]){const ms=wall-offset*3600000, p=kyiv(ms);if(p.day===day&&p.hour===+h&&p.minute===+mi)return ms;}return 0;
+}
+export function usable(data,region){return data?.regionId===region&&data.fact?.data&&typeof data.fact.data==="object"&&!Array.isArray(data.fact.data)&&publication(data)>0;}
+export function suspended(data){
+ if(data?.scheduleSuspended===true)return true;
+ const t=String(data?.attention?.text||"").toLowerCase();
+ return /аварійн|екстрен/.test(t)&&/графік/.test(t)&&/не діють|скасовано|не застосовуються|призупинено/.test(t)&&!/за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован/.test(t);
+}
+export function freshness(data,region,checked,now=Date.now(),online=true){
+ if(!usable(data,region))return "missing";
+ if(suspended(data))return "suspended";
+ const stamp=publication(data),st=data.lastUpdateStatus;
+ const today=kyiv(now).day;
+ const hasToday=Object.entries(data.fact.data).some(([k,g])=>{const n=Number(k)*1000;return Number.isFinite(n)&&Math.abs(n)<=8640000000000000&&kyiv(n).day===today&&g&&Object.values(g).some(h=>h&&typeof h==="object"&&Object.keys(h).length>0);});
+ return !online||!hasToday||st?.ok===false||st?.status==="error"||!Number.isFinite(checked)||checked<=0||checked>now+300000||now-checked>1800000||stamp>now+300000||now-stamp>86400000?"stale":"current";
+}
+export function acceptResponse(status,data,headers,region,old,now=Date.now()){
+ const etag=headers.get("ETag")||"", rawChecked=headers.get("X-Lampo-Checked-At");
+ if(status===304){if(!old?.etag||etag!==old.etag||!usable(old.data,region))throw Error("Unmatched 304");data=old.data;}
+ else if(status!==200)throw Error("HTTP "+status);
+ if(!usable(data,region)||publication(data)>now+300000||publication(data)<publication(old?.data))throw Error("Invalid or older schedule");
+ const parsed=rawChecked&&/^\d+$/.test(rawChecked)?Number(rawChecked)*1000:0;
+ const checked=Number.isFinite(parsed)&&parsed>0&&parsed<=now+300000?parsed:0;
+ return {data,etag,checked};
+}
+export function clock(i){return String(Math.floor(i/2)).padStart(2,"0")+":"+String(i%2*30).padStart(2,"0");}
+export function intervals(a){const out=[];for(let i=0;i<a.length;){let j=i+1;while(j<a.length&&a[j]===a[i])j++;out.push({start:i,end:j,state:a[i]});i=j;}return out;}
