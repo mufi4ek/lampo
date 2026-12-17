@@ -10,6 +10,11 @@ public final class ScheduleRevision143Test {
   assert d!=null&&d.gained==60&&d.lost==0&&d.title.equals("Відключення скасовано");
   assert d.before.equals(first)&&d.after.equals(next);
   d=ScheduleRevision143.compare(cells(20,24),cells(22,26));assert d.gained==60&&d.lost==60;
+  assert ScheduleRevision143.matches(d,"gained")&&ScheduleRevision143.matches(d,"lost")&&!ScheduleRevision143.matches(d,"uncertain");
+  int[] maybe=ScheduleRevision143.decode(first);maybe[46]=Schedule.MAYBE;
+  ScheduleRevision143.Change uncertain=ScheduleRevision143.compare(first,ScheduleRevision143.encode(maybe));
+  assert ScheduleRevision143.matches(uncertain,"uncertain")&&!ScheduleRevision143.matches(uncertain,"gained")&&!ScheduleRevision143.matches(uncertain,"lost");
+  assert !ScheduleRevision143.matches(null,"all")&&!ScheduleRevision143.matches(d,"invalid");
   assert ScheduleRevision143.compare(first,"0".repeat(48))==null;
   assert ScheduleRevision143.compare("0".repeat(48),first)==null;
   assert ScheduleRevision143.decode("4".repeat(48))==null;

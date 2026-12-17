@@ -11,6 +11,7 @@ final class RevisionSheet {
  private final MainActivity a;
  private String key;
  private int days=7,limit=10;
+ private String filter="all";
  RevisionSheet(MainActivity activity){this(activity,null);}
  RevisionSheet(MainActivity activity,String selectedKey){a=activity;JSONObject p=a.calculatorAddresses().optJSONObject(a.calculatorSelected());key=selectedKey!=null?selectedKey:p==null?"":Alerts.key(p);}
  private JSONObject selected(){
@@ -20,14 +21,20 @@ final class RevisionSheet {
   a.sheet("Історія змін графіка","Локально збережені редакції · не фактичні відключення",l->{
    TextView[] selector=new TextView[1];LinearLayout controls=a.row(),result=a.column();
    TextView[] filters=new TextView[3];int[] periods={1,7,30};
+   TextView[] kinds=new TextView[4];String[] keys158={"all","gained","lost","uncertain"},labels158={"Усі","Більше світла","Менше світла","Уточнення"};
    Runnable render=()->{
     result.removeAllViews();JSONObject p=selected();for(int i=0;i<periods.length;i++){filters[i].setAlpha(days==periods[i]?1f:0.65f);filters[i].setSelected(days==periods[i]);}
+    for(int i=0;i<kinds.length;i++){kinds[i].setAlpha(filter.equals(keys158[i])?1f:0.65f);kinds[i].setSelected(filter.equals(keys158[i]));}
     if(p==null){selector[0].setText("Обрати адресу");a.add(result,a.text("Обери збережену адресу.",14,DIM,false),8);return;}
     String region=p.optString("region"),group=p.optString("group");
     selector[0].setText(a.placeName(p)+" · "+group.replace("GPV","")+"  ▾");
-    List<JSONObject> items=RevisionHistory.items(a,region,group,days);
-    a.add(result,a.text("Зафіксовано змін: "+items.size(),13,DIM,false),6);
-    if(items.isEmpty())a.add(result,a.text("За цей період нових редакцій не зафіксовано. Перший актуальний графік є початковим знімком.",14,DIM,false),8);
+    List<JSONObject> items=new ArrayList<>();int gained=0,lost=0;
+    for(JSONObject item:RevisionHistory.items(a,region,group,days)){ScheduleRevision143.Change c=ScheduleRevision143.compare(item.optString("before"),item.optString("after"));if(!ScheduleRevision143.matches(c,filter))continue;items.add(item);gained+=c.gained;lost+=c.lost;}
+    LinearLayout summary=a.panel();a.add(summary,a.text("Зафіксовано змін: "+items.size(),16,TEXT,true),0);
+    a.add(summary,a.text("Додано часу зі світлом: "+ScheduleChanges150.duration(gained),13,GREEN,false),6);
+    a.add(summary,a.text("Додано часу без світла: "+ScheduleChanges150.duration(lost),13,RED,false),4);
+    a.add(summary,a.text("Сума редакцій, не фактичний час. Один інтервал може змінитися кілька разів.",12,DIM,false),5);a.add(result,summary,6);
+    if(items.isEmpty())a.add(result,a.text("За цим фільтром змін не зафіксовано. Перший актуальний графік є початковим знімком.",14,DIM,false),8);
     for(int i=0;i<Math.min(limit,items.size());i++){
      JSONObject item=items.get(i);ScheduleRevision143.Change change=ScheduleRevision143.compare(item.optString("before"),item.optString("after"));if(change==null)continue;
      LinearLayout box=a.panel();a.add(box,a.text(change.title,17,TEXT,true),0);
@@ -61,7 +68,9 @@ final class RevisionSheet {
    });
    a.add(l,selector[0],5);
    for(int i=0;i<periods.length;i++){final int period=periods[i];filters[i]=a.sheetButton(period==1?"Сьогодні":period+" днів",false,()->{days=period;limit=10;render.run();});a.weighted(controls,filters[i],i==0?0:5);}
-   a.add(l,controls,6);a.add(l,a.text("Показано лише змінені відомі інтервали. Однакові підчерги мають спільну історію.",11,DIM,false),7);
+   a.add(l,controls,6);
+   for(int row=0;row<2;row++){LinearLayout kindRow=a.row();for(int col=0;col<2;col++){int i=row*2+col;final String chosen=keys158[i];kinds[i]=a.sheetButton(labels158[i],false,()->{filter=chosen;limit=10;render.run();});a.weighted(kindRow,kinds[i],col==0?0:5);}a.add(l,kindRow,5);}
+   a.add(l,a.text("Показано лише змінені відомі інтервали. Однакові підчерги мають спільну історію.",11,DIM,false),7);
    a.add(l,result,5);a.add(l,a.action("Історія до версії 1.6.3",()->{JSONObject p=selected();if(p!=null)a.legacyHistory143(p.optString("region"),p.optString("group"));}),12);render.run();
   });
  }

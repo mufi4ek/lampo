@@ -19,7 +19,8 @@ final class ScheduleRevision143 {
  static final class Change {
   final String before,after,title,body;
   final int gained,lost;
-  Change(String a,String b,ScheduleChanges150.Change c,int gained,int lost){before=a;after=b;title=c.title;body=c.body;this.gained=gained;this.lost=lost;}
+  final boolean uncertain;
+  Change(String a,String b,ScheduleChanges150.Change c,int gained,int lost){before=a;after=b;title=c.title;body=c.body;this.gained=gained;this.lost=lost;boolean u=false;for(Interval r:intervals(a,b))if(r.before==Schedule.MAYBE||r.after==Schedule.MAYBE)u=true;uncertain=u;}
  }
  static Change compare(String before,String after){
   int[] a=decode(before),b=decode(after);if(a==null||b==null)return null;
@@ -44,5 +45,6 @@ final class ScheduleRevision143 {
   }
   return out;
  }
+ static boolean matches(Change c,String filter){return c!=null&&( "all".equals(filter)||"gained".equals(filter)&&c.gained>0||"lost".equals(filter)&&c.lost>0||"uncertain".equals(filter)&&c.uncertain);}
  private ScheduleRevision143(){}
 }
