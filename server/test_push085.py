@@ -93,3 +93,86 @@ class Push085Tests(unittest.TestCase):
         note=next(x for x in r if x[0]=="change")
         self.assertEqual(note[2],"Графік змінився")
         self.assertIn("08.12",note[3]);self.assertIn("09.12",note[3])
+
+
+class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import tempfile
+        import json
+        from unittest.mock import patch, AsyncMock
+        from push import Push
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=self.temp.name+"/push.sqlite3"
+        self.now=NOW
+        self.previous=data("1"*28+"2"*4+"1"*16)
+        self.current=data("1"*48)
+        self.make=lambda: Push(self.path,lambda region:self.current,["kyiv-region"])
+        self.clock=patch("push.datetime",wraps=datetime)
+        clock=self.clock.start()
+        self.addCleanup(self.clock.stop)
+        clock.now.side_effect=lambda tz=None:self.now
+        self.push=self.make()
+        self.addCleanup(lambda:self.push.db.close())
+        self.push.send=AsyncMock(return_value=False)
+        with self.push.db:
+            self.push.db.execute("INSERT INTO devices VALUES(?,?,?,?)",
+                ("device","token",json.dumps([prefs(before=False,changes=True)]),int(NOW.timestamp())))
+            self.push.db.execute("INSERT INTO snapshots VALUES(?,?)",("kyiv-region",json.dumps(self.previous)))
+
+    def pending(self):
+        return self.push.db.execute("SELECT COUNT(*) FROM push_outbox").fetchone()[0]
+
+    async def test_retry_survives_restart_and_snapshot_advance(self):
+        from unittest.mock import AsyncMock
+        await self.push.tick(None)
+        self.assertEqual(self.pending(),1)
+        self.assertEqual(self.push.send.await_count,1)
+        self.assertEqual(self.push.db.execute("SELECT attempts FROM push_outbox").fetchone()[0],1)
+        await self.push.tick(None)
+        self.assertEqual(self.push.send.await_count,1)
+        self.push.db.close()
+        self.push=self.make()
+        self.push.send=AsyncMock(return_value=True)
+        self.now+=timedelta(seconds=31)
+        await self.push.tick(None)
+        self.assertEqual(self.push.send.await_count,1)
+        self.assertEqual(self.push.send.await_args.args[2]["kind"],"change")
+        self.assertEqual(self.pending(),0)
+        self.assertEqual(self.push.db.execute("SELECT COUNT(*) FROM sent").fetchone()[0],1)
+        await self.push.tick(None)
+        self.assertEqual(self.push.send.await_count,1)
+
+    async def test_unsubscribe_discards_retry(self):
+        import json
+        await self.push.tick(None)
+        with self.push.db:
+            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([prefs(before=False,changes=False)]),))
+        self.now+=timedelta(seconds=31)
+        await self.push.tick(None)
+        self.assertEqual(self.pending(),0)
+        self.assertEqual(self.push.send.await_count,1)
+
+    async def test_expired_retry_is_never_sent(self):
+        await self.push.tick(None)
+        self.now+=timedelta(minutes=31)
+        await self.push.tick(None)
+        self.assertEqual(self.pending(),0)
+        self.assertEqual(self.push.send.await_count,1)
+
+    async def test_superseded_revision_is_not_sent(self):
+        await self.push.tick(None)
+        self.now+=timedelta(seconds=31)
+        self.current={**self.current,"attention":{"text":"Оновлено повідомлення оператора"}}
+        await self.push.tick(None)
+        self.assertEqual(self.pending(),0)
+        self.assertEqual(self.push.send.await_count,1)
+
+    async def test_stale_source_does_not_advance_baseline(self):
+        import json
+        self.current["checkedAt"]-=1900
+        await self.push.tick(None)
+        self.assertEqual(self.pending(),0)
+        self.assertEqual(self.push.send.await_count,0)
+        snapshot=self.push.db.execute("SELECT data FROM snapshots").fetchone()[0]
+        self.assertEqual(json.loads(snapshot),self.previous)

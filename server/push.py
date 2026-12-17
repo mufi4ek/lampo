@@ -116,12 +116,18 @@ def clean_pref(p):
                       chargeDuration=bounded(p.get("chargeDuration"),180,30,720),chargeLead=bounded(p.get("chargeLead"),60,1,180))
     return result
 
+def fresh(data,now):
+    if not data or not data.get("lastUpdateStatus",{}).get("ok") or not has_today(data,now):return False
+    checked=checked_at(data)
+    if checked and not 0<=now.timestamp()-checked<=1800:return False
+    stamp=timestamp(data)
+    return 0<stamp<=now.timestamp()+300 and now.timestamp()-stamp<=86400
+
+SNAPSHOT_EVENTS={"change":"changes","tomorrow":"tomorrow","cancel":"cancel"}
+
 def events(data,old,p,now):
     group=p["group"]
-    if not data or not data.get("lastUpdateStatus",{}).get("ok") or not has_today(data,now):return
-    checked=checked_at(data)
-    if checked and not 0<=now.timestamp()-checked<=1800:return
-    if not 0<timestamp(data)<=now.timestamp()+300 or now.timestamp()-timestamp(data)>86400:return
+    if not fresh(data,now):return
     t=notice(data)
     if p.get("emergency") and emergency(t):
         yield ("emergency",hashlib.sha256(t.encode()).hexdigest(),"Повідомлення оператора",t[:700],1800)
@@ -174,10 +180,18 @@ class Push:
         CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,token TEXT UNIQUE NOT NULL,prefs TEXT NOT NULL,updated INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS sent(device TEXT NOT NULL,event TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(device,event));
         CREATE TABLE IF NOT EXISTS snapshots(region TEXT PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS push_outbox(
+            device TEXT NOT NULL,event TEXT NOT NULL,region TEXT NOT NULL,
+            subgroup TEXT NOT NULL,kind TEXT NOT NULL,value TEXT NOT NULL,
+            title TEXT NOT NULL,body TEXT NOT NULL,revision TEXT NOT NULL,
+            expires INTEGER NOT NULL,next_try INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(device,event));
+        CREATE INDEX IF NOT EXISTS push_outbox_due ON push_outbox(next_try,expires);
         """)
         self.db.execute("CREATE TABLE IF NOT EXISTS device_secrets(id TEXT PRIMARY KEY,hash TEXT NOT NULL)")
         self.db.commit()
         self.credentials=None;self.project=None
+        self.credentials_lock=asyncio.Lock()
         filename=os.environ.get("GOOGLE_APPLICATION_CREDENTIALS","")
         if filename:
             try:
@@ -208,7 +222,9 @@ class Push:
             if other:return web.json_response({"error":"Token already registered"},status=409)
             self.db.execute("INSERT OR IGNORE INTO device_secrets VALUES(?,?)",(device,hashed))
             if clean:self.db.execute("INSERT INTO devices VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token,prefs=excluded.prefs,updated=excluded.updated",(device,token,json.dumps(clean),int(time.time())))
-            else:self.db.execute("DELETE FROM devices WHERE id=?",(device,))
+            else:
+                self.db.execute("DELETE FROM devices WHERE id=?",(device,))
+                self.db.execute("DELETE FROM push_outbox WHERE device=?",(device,))
         return web.json_response({"ok":True})
     async def test(self,request):
         try:
@@ -226,8 +242,10 @@ class Push:
         return web.json_response({"accepted":ok},status=200 if ok else 503)
     async def send(self,session,token,data,ttl):
         if not self.credentials.valid:
-            from google.auth.transport.requests import Request
-            await asyncio.to_thread(self.credentials.refresh,Request())
+            async with self.credentials_lock:
+                if not self.credentials.valid:
+                    from google.auth.transport.requests import Request
+                    await asyncio.to_thread(self.credentials.refresh,Request())
         payload={"message":{"token":token,"data":data,"android":{"priority":"NORMAL" if data.get("kind")=="revision" else "HIGH","ttl":f"{max(1,min(1800,ttl))}s","restricted_package_name":"ua.lampa.app"}}}
         url=f"https://fcm.googleapis.com/v1/projects/{self.project}/messages:send"
         async with session.post(url,json=payload,headers={"Authorization":"Bearer "+self.credentials.token},timeout=15) as r:
@@ -243,35 +261,110 @@ class Push:
             try:await self.tick(session)
             except Exception as exc:LOG.warning("Push cycle failed (%s)",type(exc).__name__)
             await asyncio.sleep(30)
+    def enqueue_snapshot(self,device,event,r,g,kind,value,title,body,rev,epoch,ttl):
+        # Called inside the same transaction that advances regional snapshots.
+        self.db.execute("""INSERT INTO push_outbox
+            (device,event,region,subgroup,kind,value,title,body,revision,expires,next_try)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(device,event) DO UPDATE SET
+                title=excluded.title,body=excluded.body,revision=excluded.revision,
+                expires=excluded.expires,next_try=excluded.next_try,attempts=0
+            WHERE push_outbox.revision!=excluded.revision""",
+            (device,event,r,g,kind,value,title,body,rev,epoch+min(1800,ttl),epoch))
+
+    def discard_pending(self,device,event):
+        with self.db:
+            self.db.execute("DELETE FROM push_outbox WHERE device=? AND event=?",(device,event))
+
+    async def deliver_pending(self,session,row,data):
+        device,event,r,g,kind,value,title,body,rev,expires,attempts=row
+        now=datetime.now(KYIV);epoch=int(now.timestamp())
+        registration=self.db.execute("SELECT token,prefs FROM devices WHERE id=?",(device,)).fetchone()
+        if expires<=epoch or not registration:
+            self.discard_pending(device,event);return
+        token,raw=registration
+        flag=SNAPSHOT_EVENTS.get(kind)
+        if not flag or not any(p["region"]==r and p["group"]==g and p.get(flag)
+                               for p in json.loads(raw)):
+            self.discard_pending(device,event);return
+        if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():
+            self.discard_pending(device,event);return
+        current=data.get(r)
+        # Never send a superseded or suspended schedule notification.
+        # A temporarily unavailable/stale source may recover before the event expires.
+        if not fresh(current,now):
+            with self.db:
+                self.db.execute("UPDATE push_outbox SET next_try=? WHERE device=? AND event=?",
+                                (epoch+60,device,event))
+            return
+        if suspension(current) or revision(current)!=rev:
+            self.discard_pending(device,event);return
+        try:
+            ok=await self.send(session,token,{"region":r,"group":g,"kind":kind,
+                "event":value,"title":title,"body":body},expires-epoch)
+        except Exception as exc:
+            LOG.warning("FCM queued delivery failed (%s)",type(exc).__name__);ok=False
+        with self.db:
+            if ok:
+                self.db.execute("INSERT OR REPLACE INTO sent VALUES(?,?,?)",
+                                (device,event,epoch+4*86400))
+                self.db.execute("DELETE FROM push_outbox WHERE device=? AND event=?",(device,event))
+            else:
+                retry=int(datetime.now(KYIV).timestamp())+min(300,30*2**min(attempts,4))
+                self.db.execute("UPDATE push_outbox SET next_try=?,attempts=attempts+1 WHERE device=? AND event=?",
+                                (retry,device,event))
+
+    async def drain_pending(self,session,data,epoch):
+        rows=self.db.execute("""SELECT device,event,region,subgroup,kind,value,title,body,
+            revision,expires,attempts FROM push_outbox WHERE next_try<=? AND expires>?
+            ORDER BY next_try,expires,device,event LIMIT 512""",(epoch,epoch)).fetchall()
+        for i in range(0,len(rows),8):
+            await asyncio.gather(*(self.deliver_pending(session,row,data) for row in rows[i:i+8]))
+
     async def tick(self,session):
         now=datetime.now(KYIV);epoch=int(now.timestamp())
+        data={};old={};ordinary=[]
+        # No network awaits inside this transaction: outbox and snapshot are atomic.
         with self.db:
             self.db.execute("DELETE FROM devices WHERE updated<?",(epoch-TTL,))
             self.db.execute("DELETE FROM sent WHERE expires<?",(epoch,))
-            # Keep registration secrets so an old device ID cannot be reclaimed.
-        rows=self.db.execute("SELECT id,token,prefs FROM devices").fetchall()
-        data={};old={}
-        for device,token,raw in rows:
-            for p in json.loads(raw):
-                r=p["region"];g=p["group"]
-                if r not in data:
-                    data[r]=self.read(r)
-                    row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
-                    old[r]=json.loads(row[0]) if row else None
-                signals=list(events(data[r],old[r],p,now))
-                if p.get("refresh") and data[r] and revision(data[r]):
-                    signals.append(("revision",revision(data[r]),"","",900))
-                for kind,value,title,body,ttl in signals:
-                    event_value=":".join(value.split(":")[:2]) if kind=="charge" else value
-                    event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{event_value}".encode()).hexdigest()
-                    if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
-                    try:
-                        ok=await self.send(session,token,{"region":r,"group":g,"kind":kind,"event":value,"title":title,"body":body},ttl)
-                    except Exception as exc:
-                        LOG.warning("FCM network error (%s)",type(exc).__name__);ok=False
-                    if ok:
-                        with self.db:self.db.execute("INSERT OR REPLACE INTO sent VALUES(?,?,?)",(device,event,epoch+4*86400))
-        with self.db:
+            self.db.execute("""DELETE FROM push_outbox WHERE expires<=? OR
+                NOT EXISTS (SELECT 1 FROM devices WHERE devices.id=push_outbox.device)""",(epoch,))
+            rows=self.db.execute("SELECT id,token,prefs FROM devices").fetchall()
+            for device,token,raw in rows:
+                for p in json.loads(raw):
+                    r=p["region"];g=p["group"]
+                    if r not in data:
+                        data[r]=self.read(r)
+                        row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
+                        old[r]=json.loads(row[0]) if row else None
+                    signals=list(events(data[r],old[r],p,now))
+                    if p.get("refresh") and data[r] and revision(data[r]):
+                        signals.append(("revision",revision(data[r]),"","",900))
+                    for kind,value,title,body,ttl in signals:
+                        event_value=":".join(value.split(":")[:2]) if kind=="charge" else value
+                        event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{event_value}".encode()).hexdigest()
+                        if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
+                        if kind in SNAPSHOT_EVENTS:
+                            self.enqueue_snapshot(device,event,r,g,kind,value,title,body,revision(data[r]),epoch,ttl)
+                        else:
+                            ordinary.append((device,token,event,{"region":r,"group":g,"kind":kind,
+                                "event":value,"title":title,"body":body},epoch+min(1800,ttl)))
             for r,d in data.items():
-                if d and d.get("lastUpdateStatus",{}).get("ok") and has_today(d,now):
+                if fresh(d,now):
                     self.db.execute("INSERT OR REPLACE INTO snapshots VALUES(?,?)",(r,json.dumps(d,ensure_ascii=False)))
+        # Keep time-sensitive reminders on the existing delivery path. Pending
+        # snapshot events have their own bounded parallel retry path.
+        for device,token,event,payload,expires in ordinary:
+            remaining=expires-int(datetime.now(KYIV).timestamp())
+            if remaining<=0:continue
+            if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
+            current=self.db.execute("SELECT token FROM devices WHERE id=?",(device,)).fetchone()
+            if not current or current[0]!=token:continue
+            try:
+                ok=await self.send(session,token,payload,remaining)
+            except Exception as exc:
+                LOG.warning("FCM network error (%s)",type(exc).__name__);ok=False
+            if ok:
+                with self.db:self.db.execute("INSERT OR REPLACE INTO sent VALUES(?,?,?)",(device,event,epoch+4*86400))
+        await self.drain_pending(session,data,int(datetime.now(KYIV).timestamp()))
