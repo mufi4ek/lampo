@@ -39,6 +39,9 @@ class AddressIndex:
                 yield (region,key(row["city"]),key(row["street"]),key(row["house"]),locality_id,group,source,verified,expires)
             if not count:raise ValueError("empty snapshot")
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            latest=db.execute("SELECT max(verified) FROM address160 WHERE region=?", (region,)).fetchone()[0]
+            if latest and start<date.fromisoformat(latest):raise ValueError("snapshot older than installed data")
             db.execute("DELETE FROM address160 WHERE region=?", (region,))
             db.executemany("INSERT OR IGNORE INTO address160 VALUES(?,?,?,?,?,?,?,?,?)",records())
     def lookup(self,region,city,street,house,*,today=None,locality_id=None):
@@ -65,3 +68,19 @@ class AddressIndex:
         with sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True) as db:
             counts=dict(db.execute("SELECT region,count(*) FROM address160 WHERE verified<=? AND expires>=? GROUP BY region",(today,today)))
         return {region:counts.get(region,0) for region in sorted(REGIONS)}
+
+    def freshness(self, *, today=None):
+        """Aggregate only; never expose individual addresses."""
+        day=today or date.today()
+        from datetime import timedelta
+        now=day.isoformat()
+        soon=(day+timedelta(days=7)).isoformat()
+        with sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True) as db:
+            rows=db.execute("""SELECT region,count(*),sum(CASE WHEN expires<? THEN 1 ELSE 0 END),
+                sum(CASE WHEN verified<=? AND expires>=? AND expires<=? THEN 1 ELSE 0 END),
+                sum(CASE WHEN verified<=? AND expires>=? THEN 1 ELSE 0 END),max(verified)
+                FROM address160 GROUP BY region""",(now,now,now,soon,now,now)).fetchall()
+        result={r:{"total":0,"expired":0,"expiring_7d":0,"active":0,"verified":None} for r in sorted(REGIONS)}
+        for r,total,expired,expiring,active,verified in rows:
+            result[r]={"total":total,"expired":expired,"expiring_7d":expiring,"active":active,"verified":verified}
+        return result
