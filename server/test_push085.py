@@ -117,7 +117,7 @@ class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
         self.push.send=AsyncMock(return_value=False)
         with self.push.db:
             self.push.db.execute("INSERT INTO devices VALUES(?,?,?,?)",
-                ("device","token",json.dumps([prefs(before=False,changes=True)]),int(NOW.timestamp())))
+                ("device","token",json.dumps([{**prefs(changes=True),"before":False}]),int(NOW.timestamp())))
             self.push.db.execute("INSERT INTO snapshots VALUES(?,?)",("kyiv-region",json.dumps(self.previous)))
 
     def pending(self):
@@ -147,7 +147,7 @@ class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
         import json
         await self.push.tick(None)
         with self.push.db:
-            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([prefs(before=False,changes=False)]),))
+            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([{**prefs(changes=False),"before":False}]),))
         self.now+=timedelta(seconds=31)
         await self.push.tick(None)
         self.assertEqual(self.pending(),0)
