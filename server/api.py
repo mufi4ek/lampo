@@ -24,6 +24,7 @@ from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
+from regional_cache import RegionalCache
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 import time
 
@@ -31,6 +32,7 @@ ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dt
 OPS = {ALIASES.get(op.id,op.id):op for op in OPERATORS}
 CACHE = Path(os.environ.get("LAMPA_CACHE","/var/lib/lampa"))
 CACHE.mkdir(parents=True,exist_ok=True)
+REGIONAL_CACHE = RegionalCache(CACHE)
 LOG = logging.getLogger("lampa")
 POLL = 300
 
@@ -38,11 +40,7 @@ def path_for(region):
     return CACHE / (region+".json")
 
 def read(region):
-    try:
-        data=json.loads(path_for(region).read_text(encoding="utf-8"))
-        return data if isinstance(data,dict) and isinstance(data.get("fact"),dict) and isinstance(data["fact"].get("data"),dict) else None
-    except (OSError,ValueError):
-        return None
+    return REGIONAL_CACHE.read(region)
 
 def store(region,data):
     raw=json.dumps(data,ensure_ascii=False,separators=(",",":"))
@@ -54,6 +52,7 @@ def store(region,data):
         name=f.name
     try:
         os.replace(name,path)
+        REGIONAL_CACHE.invalidate(region)
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -164,24 +163,17 @@ async def catalog(request):
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.3","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
     region=request.match_info["region"]
     if region not in OPS:
         return reply({"error":"Невідомий регіон"},404)
-    data=read(region)
-    if not data:
+    wire=REGIONAL_CACHE.wire(region)
+    if wire is None:
         return reply({"error":"Графік ще недоступний"},503)
-    checked=checked_at(data)
-    # Keep the ETag stable when only the collector verification time changes.
-    data=dict(data)
-    data.pop("checkedAt",None)
-    data["scheduleSuspended"]=suspension(data)
-    data["revision"]=revision(data)
-    raw=json.dumps(data,ensure_ascii=False,separators=(",",":")).encode()
-    etag='"'+hashlib.sha256(raw).hexdigest()+'"'
+    raw,etag,checked=wire
     headers={"ETag":etag,"Cache-Control":"private, no-store","X-Lampo-Checked-At":str(checked)}
     if request.headers.get("If-None-Match")==etag:
         return web.Response(status=304,headers=headers)
