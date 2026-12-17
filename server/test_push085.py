@@ -176,3 +176,46 @@ class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.push.send.await_count,0)
         snapshot=self.push.db.execute("SELECT data FROM snapshots").fetchone()[0]
         self.assertEqual(json.loads(snapshot),self.previous)
+
+
+    async def test_ordinary_duplicate_subscriptions_send_once(self):
+        import json
+        from unittest.mock import AsyncMock
+        self.current=data("1"*22+"2"*6+"1"*20)
+        sub=prefs()
+        with self.push.db:
+            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([sub,sub]),))
+        self.push.send=AsyncMock(return_value=True)
+        await self.push.tick(None)
+        self.assertEqual(self.push.send.await_count,1)
+        self.assertEqual(self.push.send.await_args.args[2]["kind"],"before")
+
+    async def test_ordinary_dispatch_is_bounded_and_parallel(self):
+        import asyncio, json
+        self.current=data("1"*22+"2"*6+"1"*20)
+        with self.push.db:
+            self.push.db.execute("DELETE FROM devices")
+            self.push.db.executemany("INSERT INTO devices VALUES(?,?,?,?)",
+                [(str(i),"token"+str(i),json.dumps([prefs()]),int(NOW.timestamp())) for i in range(17)])
+        active=peak=sent=0
+        async def fake_send(*args):
+            nonlocal active,peak,sent
+            active+=1;peak=max(peak,active)
+            try:
+                await asyncio.sleep(0)
+                sent+=1
+                return True
+            finally:
+                active-=1
+        self.push.send=fake_send
+        await self.push.tick(None)
+        self.assertEqual(sent,17)
+        self.assertEqual(peak,8)
+
+    async def test_ordinary_disabled_before_send_is_skipped(self):
+        import hashlib, json
+        with self.push.db:
+            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([{**prefs(),"before":False}]),))
+        payload={"region":"kyiv-region","group":GROUP,"kind":"before","event":"1","title":"test","body":"test"}
+        await self.push.deliver_ordinary(None,("device","token",hashlib.sha256(b"event").hexdigest(),payload,int(NOW.timestamp())+60))
+        self.assertEqual(self.push.send.await_count,0)

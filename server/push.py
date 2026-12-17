@@ -321,9 +321,28 @@ class Push:
         for i in range(0,len(rows),8):
             await asyncio.gather(*(self.deliver_pending(session,row,data) for row in rows[i:i+8]))
 
+    async def deliver_ordinary(self,session,row):
+        device,token,event,payload,expires=row
+        remaining=expires-int(datetime.now(KYIV).timestamp())
+        if remaining<=0:return
+        if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():return
+        current=self.db.execute("SELECT token,prefs FROM devices WHERE id=?",(device,)).fetchone()
+        if not current or current[0]!=token:return
+        r,g,kind=payload["region"],payload["group"],payload["kind"]
+        flag="refresh" if kind=="revision" else kind
+        if not any(p["region"]==r and (kind=="revision" or p["group"]==g) and p.get(flag)
+                   for p in json.loads(current[1])):return
+        try:
+            ok=await self.send(session,token,payload,remaining)
+        except Exception as exc:
+            LOG.warning("FCM network error (%s)",type(exc).__name__);ok=False
+        if ok:
+            with self.db:self.db.execute("INSERT OR REPLACE INTO sent VALUES(?,?,?)",
+                (device,event,int(datetime.now(KYIV).timestamp())+4*86400))
+
     async def tick(self,session):
         now=datetime.now(KYIV);epoch=int(now.timestamp())
-        data={};old={};ordinary=[]
+        data={};old={};ordinary={};revisions={}
         # No network awaits inside this transaction: outbox and snapshot are atomic.
         with self.db:
             self.db.execute("DELETE FROM devices WHERE updated<?",(epoch-TTL,))
@@ -338,33 +357,29 @@ class Push:
                         data[r]=self.read(r)
                         row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
                         old[r]=json.loads(row[0]) if row else None
+                        revisions[r]=revision(data[r])
                     signals=list(events(data[r],old[r],p,now))
-                    if p.get("refresh") and data[r] and revision(data[r]):
-                        signals.append(("revision",revision(data[r]),"","",900))
+                    if p.get("refresh") and revisions[r]:
+                        signals.append(("revision",revisions[r],"","",900))
                     for kind,value,title,body,ttl in signals:
                         event_value=":".join(value.split(":")[:2]) if kind=="charge" else value
                         event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{event_value}".encode()).hexdigest()
                         if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
                         if kind in SNAPSHOT_EVENTS:
-                            self.enqueue_snapshot(device,event,r,g,kind,value,title,body,revision(data[r]),epoch,ttl)
+                            self.enqueue_snapshot(device,event,r,g,kind,value,title,body,revisions[r],epoch,ttl)
                         else:
-                            ordinary.append((device,token,event,{"region":r,"group":g,"kind":kind,
+                            ordinary.setdefault((device,event),(device,token,event,{"region":r,"group":g,"kind":kind,
                                 "event":value,"title":title,"body":body},epoch+min(1800,ttl)))
             for r,d in data.items():
                 if fresh(d,now):
                     self.db.execute("INSERT OR REPLACE INTO snapshots VALUES(?,?)",(r,json.dumps(d,ensure_ascii=False)))
-        # Keep time-sensitive reminders on the existing delivery path. Pending
-        # snapshot events have their own bounded parallel retry path.
-        for device,token,event,payload,expires in ordinary:
-            remaining=expires-int(datetime.now(KYIV).timestamp())
-            if remaining<=0:continue
-            if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():continue
-            current=self.db.execute("SELECT token FROM devices WHERE id=?",(device,)).fetchone()
-            if not current or current[0]!=token:continue
-            try:
-                ok=await self.send(session,token,payload,remaining)
-            except Exception as exc:
-                LOG.warning("FCM network error (%s)",type(exc).__name__);ok=False
-            if ok:
-                with self.db:self.db.execute("INSERT OR REPLACE INTO sent VALUES(?,?,?)",(device,event,epoch+4*86400))
-        await self.drain_pending(session,data,int(datetime.now(KYIV).timestamp()))
+        # Earliest expiry first; deduplicate same-device events before dispatch.
+        # Interleave ordinary batches and the bounded durable queue to avoid
+        # starving change events behind a large number of reminder deliveries.
+        pending=sorted(ordinary.values(),key=lambda row:row[4])
+        for i in range(0,len(pending),8):
+            await asyncio.gather(*(self.deliver_ordinary(session,row) for row in pending[i:i+8]))
+            if i==0:
+                await self.drain_pending(session,data,int(datetime.now(KYIV).timestamp()))
+        if not pending:
+            await self.drain_pending(session,data,int(datetime.now(KYIV).timestamp()))

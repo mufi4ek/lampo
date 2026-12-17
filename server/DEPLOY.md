@@ -61,3 +61,6 @@ The panel refreshes every 60 seconds, shows operator and attempted-source status
 
 ## 1.6.2 / build 142 — notification formatting
 API health version is 1.6.2. Deploy with update.sh to update push.py and keep Android local and Firebase wording consistent. Existing FCM subscription, event identifiers, authentication and cache database schemas are unchanged. Verify the installed APK and server together; never disable notification permissions or App Check to test.
+
+## 1.6.3 API / Android 1.6.8 build 149 — reliable push
+Additive SQLite push_outbox table and index are created automatically on startup. Back up the cache databases with the service stopped before deployment. Existing clients and notification event keys remain compatible. The updater checks API version 1.6.3. Validate restart/retry, real-device delivery and monitoring before production rollout. No server changes are required for rollback to 1.6.2; the old code ignores the new table (pending notifications will not be drained by that version).
