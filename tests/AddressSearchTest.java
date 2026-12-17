@@ -8,7 +8,8 @@ public final class AddressSearchTest {
   assert !AddressSearch.matches("Київська","Львівська");
   assert AddressSearch.distance("київська","київска")==1;
   assert AddressSearch.distance("абвг","абдг")==1;
-  assert AddressSearch.distance("абвг","дебг")==2;
+  assert AddressSearch.distance("абвг","девг")==2;
+  assert AddressSearch.distance("абвг","дебг")==3;
   assert AddressSearch.distance("","а")==1;
  }
 }
