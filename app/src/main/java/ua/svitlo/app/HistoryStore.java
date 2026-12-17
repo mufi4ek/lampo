@@ -42,6 +42,14 @@ final class HistoryStore {
    p.edit().putString("diffSnapshot_"+region,data.toString()).apply();
   }catch(Exception ignored){}
  }
- static int[] previous(Context c,String region,String group,LocalDate date,int[] current){int[] previous=new int[48];try{JSONObject d=new JSONObject(Alerts.settings(c).getString("diff_"+region,"{}")).optJSONObject(date+"|"+group);if(d==null||d.optLong("expires")<=System.currentTimeMillis())return previous;String a=d.optString("before"),b=d.optString("after");if(a.length()!=48||b.length()!=48)return previous;for(int i=0;i<48;i++){int v=a.charAt(i)-'0';if(v>=1&&v<=3&&b.charAt(i)-'0'==current[i]&&v!=current[i])previous[i]=v;}}catch(Exception ignored){}return previous;}
+ private static final DiffMemo159 diffMemo159=new DiffMemo159();
+ static int[] previous(Context c,String region,String group,LocalDate date,int[] current){
+  String raw=Alerts.settings(c).getString("diff_"+region,"{}");
+  return diffMemo159.previous(region,raw,date+"|"+group,current,System.currentTimeMillis(),value->{
+   Map<String,DiffMemo159.Row> out=new HashMap<>();try{JSONObject rows=new JSONObject(value);for(Iterator<String> i=rows.keys();i.hasNext();){String k=i.next();JSONObject r=rows.optJSONObject(k);if(r!=null)out.put(k,new DiffMemo159.Row(r.optString("before"),r.optString("after"),r.optLong("expires")));}}catch(Exception ignored){}return out;
+  });
+ }
+ static void clearMemo159(){diffMemo159.clear();}
+
  private HistoryStore(){}
 }
