@@ -42,6 +42,7 @@ final class StatisticsPage {
   AddressSchedules.Snapshot snapshot=AddressSchedules.read(a,region);
   String fresh=Reliability.freshness(snapshot.data,region,snapshot.checked,System.currentTimeMillis());
   out.todaySuspended=Reliability.suspended(snapshot.data);
+  if(out.todaySuspended)out.plans.remove(today);
   int[] cells=ScheduleData.slots(snapshot.data,group,today);
   if("current".equals(fresh)&&!out.todaySuspended&&ScheduleWindow.hasData(cells)){
    out.plans.put(today,cells);out.todayCurrent=Reliability.validatedInternet127(a);
@@ -70,10 +71,12 @@ final class StatisticsPage {
    metric(summary,"Без світла за графіком",total.observedDays==0?"—":duration(total.off),RED);
    if(total.maybe>0)metric(summary,"Можливі відключення",duration(total.maybe),AMBER);
    if(total.unknown>0)metric(summary,"Немає даних",duration(total.unknown),DIM);
+   metric(summary,"Відомі інтервали без світла",total.observedDays==0?"—":String.valueOf(total.intervals),TEXT);
+   metric(summary,"Найдовший у межах доби",total.observedDays==0?"—":duration(total.longestOff),RED);
    a.add(summary,a.text("Дані за "+total.observedDays+" із "+total.days+" днів · відомо "+total.coverage()+"% інтервалів",13,TEXT,true),10);
    a.add(summary,a.text("Однозначний план: "+total.definiteCoverage()+"% · повні дні: "+total.completeDays+" із "+total.days,12,DIM,false),4);
    if(!total.complete())a.add(summary,a.text("Підсумок лише за відомими інтервалами. Невідомий час не вважається світлом або відключенням.",12,AMBER,false),7);
-   if(data.todaySuspended)a.add(summary,a.text("Сьогодні: оператор призупинив планові графіки. Збережені дані можуть не діяти.",12,AMBER,false),7);
+   if(data.todaySuspended)a.add(summary,a.text("Сьогодні: оператор призупинив планові графіки. День виключено з відомих інтервалів.",12,AMBER,false),7);
    else if(data.todaySaved)a.add(summary,a.text("Сьогодні: збережений графік, актуальність не підтверджено.",12,AMBER,false),7);
    a.add(result,summary,10);
    if(days>1){
@@ -100,6 +103,7 @@ final class StatisticsPage {
      if(day.maybe>0)metric(card,"Можливо без світла",duration(day.maybe),AMBER);
      if(day.unknown>0)metric(card,"Невідомо",duration(day.unknown),DIM);
      a.add(card,a.text("Відомі окремі інтервали без світла: "+day.intervals,12,DIM,false),7);
+     metric(card,"Найдовший інтервал",duration(day.longestOff),RED);
      if(day.date.equals(today)&&!data.todayCurrent)a.add(card,a.text("Збережений план · не підтверджено",12,AMBER,false),4);
     }
     a.add(result,card,8);
