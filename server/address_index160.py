@@ -50,6 +50,16 @@ class AddressIndex:
         if len(rows)!=1:return {"status":"ambiguous"}
         loc,group,source,verified,expires=rows[0]
         return {"status":"matched","locality_id":loc,"group":group,"source":source,"verified":verified,"expires":expires}
+    def streets(self,region,city,prefix,*,locality_id=None,today=None,limit=30):
+        """Suggestions only; no subgroup inference. Indexed prefix range, bounded result."""
+        if region not in REGIONS:return []
+        q=key(prefix)
+        if len(q)<2:return []
+        if not isinstance(limit,int) or not 1<=limit<=50:raise ValueError("invalid limit")
+        today=(today or date.today()).isoformat()
+        with sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True) as db:
+            rows=db.execute("SELECT DISTINCT street,locality_id FROM address160 WHERE region=? AND city=? AND street>=? AND street<? AND verified<=? AND expires>=? AND (? IS NULL OR locality_id=?) ORDER BY street,locality_id LIMIT ?",(region,key(city),q,q+"\U0010ffff",today,today,locality_id,locality_id,limit)).fetchall()
+        return [{"street":s,"locality_id":l} for s,l in rows]
     def coverage(self,*,today=None):
         today=(today or date.today()).isoformat()
         with sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True) as db:

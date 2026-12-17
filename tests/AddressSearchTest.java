@@ -6,5 +6,9 @@ public final class AddressSearchTest {
   assert AddressSearch.matches("вул. Лук’янівська","лук'янівська");
   assert !AddressSearch.matches("Київська, 164","київська 165");
   assert !AddressSearch.matches("Київська","Львівська");
+  assert AddressSearch.distance("київська","київска")==1;
+  assert AddressSearch.distance("абвг","абдг")==1;
+  assert AddressSearch.distance("абвг","дебг")==2;
+  assert AddressSearch.distance("","а")==1;
  }
 }
