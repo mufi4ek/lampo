@@ -38,11 +38,13 @@ def ingest(path, db_path, *, region, source, verified, expires, sha256, minimum,
         import sqlite3
         with sqlite3.connect(review.path) as db:
             count=db.execute("SELECT count(*) FROM address160").fetchone()[0]
+            conflicts=db.execute("SELECT count(*) FROM (SELECT city,street,house,locality_id FROM address160 GROUP BY city,street,house,locality_id HAVING count(DISTINCT subgroup)>1)").fetchone()[0]
         if count<minimum:raise ValueError("snapshot below minimum unique record count")
+        if apply and conflicts:raise ValueError("conflicting subgroup assignments; review snapshot before applying")
         if apply:
             target=AddressIndex(db_path);target.initialize()
             target.replace_region(region,records(),source=source,verified=verified,expires=expires)
-        return {"region":region,"unique_records":count,"sha256":digest.hexdigest(),"applied":apply}
+        return {"region":region,"unique_records":count,"conflicting_addresses":conflicts,"sha256":digest.hexdigest(),"applied":apply}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
