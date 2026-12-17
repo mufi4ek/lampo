@@ -7,3 +7,5 @@
 APK: [Actions](https://github.com/mufi4ek/lampo/actions) → Build Android APK → Artifacts → Lampo-APK. Передрелізна розробка; роботу на реальному телефоні та сервері потрібно перевірити.
 
 Веб-клієнт: [pwa/DEPLOY.md](pwa/DEPLOY.md) — окремий передрелізний PWA, потребує налаштованого HTTPS-проксі. Джерела Android та PWA перевіряються спільними тестовими даними.
+
+**iOS:** наданий повний пакет build 130 є основою. `pwa/` — прототип, не встановлювати замість діючої PWA. Див. [handoff 153](pwa/legacy130/README.md).
