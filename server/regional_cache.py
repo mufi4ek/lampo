@@ -1,0 +1,85 @@
+"""Bounded process-local cache of atomically published regional JSON."""
+from collections import OrderedDict
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+from reliability import checked_at, revision, suspension
+
+
+def signature(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+class Entry:
+    def __init__(self, stamp, data):
+        self.stamp = stamp
+        self.data = data
+        self.weight = max(1024, stamp[2] * 12)
+        self.response = None
+
+    def wire(self):
+        if self.response is None:
+            data = dict(self.data)
+            checked = checked_at(data)
+            data.pop("checkedAt", None)
+            data["scheduleSuspended"] = suspension(data)
+            data["revision"] = revision(data)
+            raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+            self.response = raw, '"' + hashlib.sha256(raw).hexdigest() + '"', checked
+        return self.response
+
+
+class RegionalCache:
+    """Single event-loop owner. Stat on each access; never serve deleted data.
+    The weight budget is approximate, not an RSS guarantee.
+    """
+    def __init__(self, root, max_entries=64, max_weight=16*1024*1024):
+        self.root = Path(root)
+        self.max_entries = max_entries
+        self.max_weight = max_weight
+        self.entries = OrderedDict()
+        self.weight = 0
+
+    def invalidate(self, region):
+        old = self.entries.pop(region, None)
+        if old is not None:
+            self.weight -= old.weight
+
+    def _entry(self, region):
+        path = self.root / (region + ".json")
+        try:
+            stamp = signature(path.stat())
+            hit = self.entries.get(region)
+            if hit is not None and hit.stamp == stamp:
+                self.entries.move_to_end(region)
+                return hit
+            self.invalidate(region)
+            with path.open(encoding="utf-8") as stream:
+                before = signature(os.fstat(stream.fileno()))
+                data = json.load(stream)
+                after = signature(os.fstat(stream.fileno()))
+            if before != after or after != signature(path.stat()):
+                return None
+            if not (isinstance(data, dict) and isinstance(data.get("fact"), dict)
+                    and isinstance(data["fact"].get("data"), dict)):
+                return None
+        except (OSError, ValueError, RecursionError):
+            self.invalidate(region)
+            return None
+        entry = Entry(after, data)
+        if self.max_entries > 0 and entry.weight <= self.max_weight:
+            self.entries[region] = entry
+            self.weight += entry.weight
+            while len(self.entries) > self.max_entries or self.weight > self.max_weight:
+                self.invalidate(next(iter(self.entries)))
+        return entry
+
+    def read(self, region):
+        entry = self._entry(region)
+        return deepcopy(entry.data) if entry is not None else None
+
+    def wire(self, region):
+        entry = self._entry(region)
+        return entry.wire() if entry is not None else None

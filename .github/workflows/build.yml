@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/push-outbox-149']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/backend-150']
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,8 +46,8 @@ jobs:
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.Planner140Test
           python3 -m pip install aiohttp
           cd server
-          python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py
-          python3 -m unittest test_reports test_release075 test_normalize test_feeds test_reliability test_push085 test_public_counts test_weather150 test_settlements108 test_address115 test_address_votes test_operator_monitor
+          python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py regional_cache.py
+          python3 -m unittest discover -v
       - name: Package server source
         run: |
           mkdir -p /tmp/lampo-server
@@ -55,7 +55,7 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md server/update.sh /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.6.3-149
+          name: Lampo-Server-1.6.4-150
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Build permanently signed APK

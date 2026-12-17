@@ -64,3 +64,6 @@ API health version is 1.6.2. Deploy with update.sh to update push.py and keep An
 
 ## 1.6.3 API / Android 1.6.8 build 149 — reliable push
 Additive SQLite push_outbox table and index are created automatically on startup. Back up the cache databases with the service stopped before deployment. Existing clients and notification event keys remain compatible. The updater checks API version 1.6.3. Validate restart/retry, real-device delivery and monitoring before production rollout. No server changes are required for rollback to 1.6.2; the old code ignores the new table (pending notifications will not be drained by that version).
+
+## API 1.6.4 / Android 1.6.9 build 150
+Bounded process-local regional JSON cache; checks file identity, no fallback to deleted/corrupt files. Existing ETag/checkedAt contract remains unchanged. Push cycle reuses identical subscription calculations and adds expiry indexes; unchanged snapshots are not rewritten. No destructive schema changes. Measure CPU/RSS and latency on VPS before production acceptance.

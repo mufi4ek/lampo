@@ -179,6 +179,8 @@ class Push:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,token TEXT UNIQUE NOT NULL,prefs TEXT NOT NULL,updated INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS sent(device TEXT NOT NULL,event TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(device,event));
+        CREATE INDEX IF NOT EXISTS sent_expiry ON sent(expires);
+        CREATE INDEX IF NOT EXISTS devices_updated ON devices(updated);
         CREATE TABLE IF NOT EXISTS snapshots(region TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS push_outbox(
             device TEXT NOT NULL,event TEXT NOT NULL,region TEXT NOT NULL,
@@ -342,7 +344,7 @@ class Push:
 
     async def tick(self,session):
         now=datetime.now(KYIV);epoch=int(now.timestamp())
-        data={};old={};ordinary={};revisions={}
+        data={};old={};ordinary={};revisions={};signal_memo={}
         # No network awaits inside this transaction: outbox and snapshot are atomic.
         with self.db:
             self.db.execute("DELETE FROM devices WHERE updated<?",(epoch-TTL,))
@@ -358,9 +360,14 @@ class Push:
                         row=self.db.execute("SELECT data FROM snapshots WHERE region=?",(r,)).fetchone()
                         old[r]=json.loads(row[0]) if row else None
                         revisions[r]=revision(data[r])
-                    signals=list(events(data[r],old[r],p,now))
-                    if p.get("refresh") and revisions[r]:
-                        signals.append(("revision",revisions[r],"","",900))
+                    memo_key=json.dumps(p,sort_keys=True,separators=(",",":"))
+                    signals=signal_memo.get(memo_key)
+                    if signals is None:
+                        signals=list(events(data[r],old[r],p,now))
+                        if p.get("refresh") and revisions[r]:
+                            signals.append(("revision",revisions[r],"","",900))
+                        if len(signal_memo)<1024:
+                            signal_memo[memo_key]=signals
                     for kind,value,title,body,ttl in signals:
                         event_value=":".join(value.split(":")[:2]) if kind=="charge" else value
                         event=hashlib.sha256(f"{r}|{g if kind!='revision' else ''}|{kind}|{event_value}".encode()).hexdigest()
@@ -371,7 +378,7 @@ class Push:
                             ordinary.setdefault((device,event),(device,token,event,{"region":r,"group":g,"kind":kind,
                                 "event":value,"title":title,"body":body},epoch+min(1800,ttl)))
             for r,d in data.items():
-                if fresh(d,now):
+                if fresh(d,now) and d!=old[r]:
                     self.db.execute("INSERT OR REPLACE INTO snapshots VALUES(?,?)",(r,json.dumps(d,ensure_ascii=False)))
         # Earliest expiry first; deduplicate same-device events before dispatch.
         # Interleave ordinary batches and the bounded durable queue to avoid

@@ -219,3 +219,41 @@ class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
         payload={"region":"kyiv-region","group":GROUP,"kind":"before","event":"1","title":"test","body":"test"}
         await self.push.deliver_ordinary(None,("device","token",hashlib.sha256(b"event").hexdigest(),payload,int(NOW.timestamp())+60))
         self.assertEqual(self.push.send.await_count,0)
+
+
+    async def test_identical_subscriptions_reuse_signal_computation(self):
+        import json
+        from unittest.mock import patch, AsyncMock
+        from push import events as real_events
+        self.current=data("1"*22+"2"*6+"1"*20)
+        with self.push.db:
+            self.push.db.execute("DELETE FROM devices")
+            self.push.db.executemany("INSERT INTO devices VALUES(?,?,?,?)",
+                [(str(i),"token"+str(i),json.dumps([prefs()]),int(NOW.timestamp())) for i in range(20)])
+        self.push.send=AsyncMock(return_value=True)
+        with patch("push.events",wraps=real_events) as compute:
+            await self.push.tick(None)
+            self.assertEqual(compute.call_count,1)
+            self.assertEqual(self.push.send.await_count,20)
+
+    async def test_different_preferences_not_shared(self):
+        import json
+        from unittest.mock import patch, AsyncMock
+        from push import events as real_events
+        self.current=data("1"*22+"2"*6+"1"*20)
+        with self.push.db:
+            self.push.db.execute("UPDATE devices SET prefs=?",(json.dumps([prefs(),{**prefs(),"before":False}]),))
+        self.push.send=AsyncMock(return_value=True)
+        with patch("push.events",wraps=real_events) as compute:
+            await self.push.tick(None)
+            self.assertEqual(compute.call_count,2)
+            self.assertEqual(self.push.send.await_count,1)
+
+    async def test_unchanged_snapshot_not_rewritten(self):
+        import json
+        with self.push.db:
+            self.push.db.execute("UPDATE snapshots SET data=?",(json.dumps(self.current),))
+            self.push.db.execute("CREATE TABLE snapshot_writes (n INTEGER)")
+            self.push.db.execute("CREATE TRIGGER track_snapshot AFTER INSERT ON snapshots BEGIN INSERT INTO snapshot_writes VALUES(1); END")
+        await self.push.tick(None)
+        self.assertEqual(self.push.db.execute("SELECT COUNT(*) FROM snapshot_writes").fetchone()[0],0)
