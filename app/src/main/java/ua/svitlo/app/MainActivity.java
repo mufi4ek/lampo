@@ -635,41 +635,42 @@ public class MainActivity extends Activity {
  private TextView liveCountdown,liveIntervalClock,livePublication,liveVerified,liveReload;
  private String lastVisualKey="";
  private int[] tabOffsets=new int[4];
- private void todaySchedule(LocalDate day,int[] values,int current){dailyCard(day,values,true,Reliability.freshness(data,region,fetched,System.currentTimeMillis()));}
- private void tomorrowSchedule(LocalDate day,int[] values,String freshness){if(ScheduleWindow.hasData(values))dailyCard(day,values,false,freshness);}
- private void dailyCard(LocalDate date,int[] values,boolean today,String freshness){
-  String key=region+"|"+group+"|"+date;
-  if(today&&!key.equals(todayKey)){todayKey=key;todayExpanded=true;}else if(!today&&!key.equals(tomorrowKey)){tomorrowKey=key;tomorrowExpanded="detail".equals(homeMode());}
-  boolean expanded=today||tomorrowExpanded;
+ private boolean scheduleTomorrow167=false,changesOpen167=false;
+ private String scheduleKey167="";
+ private void dailyCard167(LocalDate day,int[] all,String freshness){
+  String key=region+"|"+group+"|"+day;
+  if(!key.equals(scheduleKey167)){scheduleKey167=key;scheduleTomorrow167=false;changesOpen167=false;}
+  boolean today=!scheduleTomorrow167;
+  LocalDate date=today?day:day.plusDays(1);
+  int[] values=Arrays.copyOfRange(all,today?0:48,today?48:96);
   LinearLayout card=panel();card.setPadding(dp(14),dp(12),dp(14),dp(12));
-  LinearLayout heading=row();LinearLayout titles=column();add(titles,text(today?"Графік на сьогодні":"Завтра",19,TEXT,true),0);add(titles,text(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))),12,DIM,false),2);weighted(heading,titles,0);
-  if(today){liveReload=text(busy&&showRefreshProgress?"Оновлення…":"Оновити ↻",13,AMBER,true);liveReload.setGravity(Gravity.CENTER);liveReload.setMinHeight(dp(48));liveReload.setMinWidth(dp(100));liveReload.setPadding(dp(6),0,0,0);liveReload.setOnClickListener(v->refresh(true,false));heading.addView(liveReload,new LinearLayout.LayoutParams(-2,-2));}
-  else if(!"current".equals(freshness))heading.addView(text("Збережений",11,AMBER,false));
-  add(card,heading,0);
-  if(Reliability.suspended(data))add(card,text("Оператор призупинив графіки · лише планові дані",12,AMBER,true),5);else if(Reliability.unverified131(this,freshness)&&ScheduleWindow.hasData(values)){TextView mark=text("! Не оновлено",11,AMBER,false);add(card,mark,4);}
-  if(!ScheduleWindow.hasData(values)){add(card,text("Графік недоступний",14,DIM,false),9);add(root,card,12);return;}
-  int on=ScheduleWindow.count(values,Schedule.ON),off=ScheduleWindow.count(values,Schedule.OFF),maybe=ScheduleWindow.count(values,Schedule.MAYBE),unknown=ScheduleWindow.count(values,Schedule.UNKNOWN);
-  LinearLayout totals=row();weighted(totals,scheduleTotal("Зі світлом",on,Schedule.ON),0);weighted(totals,scheduleTotal("Без світла",off,Schedule.OFF),8);
-  if(maybe+unknown>0){} // summary below timeline
-  TextView extraSummary=text((maybe>0?"Можливе: "+hoursLabel(maybe):"")+(maybe>0&&unknown>0?" · ":"")+(unknown>0?"Невідомо: "+hoursLabel(unknown):""),12,DIM,false);
-  int[] previous=HistoryStore.previous(this,region,group,date,values);boolean hasChange=false;for(int p:previous)if(p!=Schedule.UNKNOWN){hasChange=true;break;}
-  if(hasChange)add(card,text("Змінені інтервали позначено рамкою",12,AMBER,true),8);
-  IntervalTimeline timeline=new IntervalTimeline(this,theme);
-  ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;
-  for(int k=0;k<48;){int end=k+1;while(end<48&&values[end]==values[k]&&previous[end]==previous[k])end++;int state=values[k];boolean changed=previous[k]!=Schedule.UNKNOWN,active=today&&"current".equals(freshness)&&at>=k&&at<end;
-   LinearLayout item=column();item.setPadding(dp(10),dp(9),dp(10),dp(9));item.setMinimumHeight(dp(48));GradientDrawable bg=shape(tint(state),11);if(changed)bg.setStroke(dp(1),accent());if(active)bg.setStroke(dp(2),accent());item.setBackground(bg);item.setTag(state);
-   LinearLayout band=row();fixed(band,new Glyph(this,theme,state==Schedule.ON?"zap":state==Schedule.OFF?"zap-off":"info",color(state)),20,24,0);TextView title=text(state==Schedule.ON?"Є":state==Schedule.OFF?"Немає":shortState(state),14,TEXT,true);weighted(band,title,6);TextView times=text(Schedule.time(k)+"–"+Schedule.time(end),14,DIM,false);times.setGravity(Gravity.END);band.addView(times,new LinearLayout.LayoutParams(-2,-2));add(item,band,0);
-   if(changed)add(item,text("Було: "+shortState(previous[k])+" → "+shortState(state),12,AMBER,false),4);
-   timeline.addInterval(item);k=end;
+  LinearLayout heading=row(),titles=column();
+  add(titles,text("Графік відключень",19,TEXT,true),0);add(titles,text(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))),12,DIM,false),2);weighted(heading,titles,0);
+  liveReload=text(busy&&showRefreshProgress?"Оновлення…":"Оновити ↻",13,AMBER,true);liveReload.setGravity(Gravity.CENTER);liveReload.setMinHeight(dp(48));liveReload.setMinWidth(dp(90));liveReload.setOnClickListener(v->refresh(true,false));heading.addView(liveReload,new LinearLayout.LayoutParams(-2,-2));add(card,heading,0);
+  LinearLayout tabs=row();for(int i=0;i<2;i++){final boolean tomorrow=i==1;boolean selectedDay=tomorrow==scheduleTomorrow167;TextView button=text(tomorrow?"Завтра":"Сьогодні",14,selectedDay?AMBER:DIM,true);button.setGravity(Gravity.CENTER);button.setMinimumHeight(dp(48));button.setBackground(shape(selectedDay?surface(0xff45402d):surface(0xff292b32),12));button.setSelected(selectedDay);button.setFocusable(true);button.setOnClickListener(v->{if(scheduleTomorrow167!=tomorrow){scheduleTomorrow167=tomorrow;changesOpen167=false;render();}});weighted(tabs,button,i==0?0:6);}add(card,tabs,8);
+  boolean suspended=Reliability.suspended(data);
+  if(suspended)add(card,text("Оператор призупинив графіки · лише планові дані",12,AMBER,true),5);else if(Reliability.unverified131(this,freshness)&&ScheduleWindow.hasData(values))add(card,text("! Не оновлено",11,AMBER,false),4);
+  if(!ScheduleWindow.hasData(values)){add(card,text(today?"Графік недоступний":"Графік на завтра ще недоступний",14,DIM,false),12);add(root,card,12);return;}
+  int[] previous=HistoryStore.previous(this,region,group,date,values);
+  List<int[]> changes=DailySchedule167.changes(previous,values);
+  if(!changes.isEmpty()){
+   LinearLayout summary=column();summary.setPadding(dp(12),dp(8),dp(12),dp(8));summary.setBackground(shape(surface(0xff292b32),12));
+   LinearLayout h=row();weighted(h,text("Нещодавні зміни",14,TEXT,true),0);TextView toggle=text(changes.size()+" · "+(changesOpen167?"⌃":"⌄"),13,AMBER,true);h.addView(toggle,new LinearLayout.LayoutParams(-2,-2));h.setMinimumHeight(dp(44));h.setFocusable(true);add(summary,h,0);
+   int gained=0,lost=0;boolean uncertain=false;for(int[] c:changes){if(c[2]==Schedule.OFF&&c[3]==Schedule.ON)gained+=c[1]-c[0];else if(c[2]==Schedule.ON&&c[3]==Schedule.OFF)lost+=c[1]-c[0];else uncertain=true;}
+   int net=gained-lost;add(summary,text(net==0?(uncertain?"Уточнено графік":"Час зі світлом не змінився"):"На "+hoursLabel(Math.abs(net))+(net>0?" більше":" менше")+" світла"+(uncertain?" · є уточнення":""),13,net>0?GREEN:net<0?RED:DIM,true),2);
+   LinearLayout detail=column();for(int[] c:changes){LinearLayout r=row(),left=column();add(left,text(Schedule.time(c[0])+"–"+Schedule.time(c[1]),13,TEXT,true),0);boolean gain=c[2]==Schedule.OFF&&c[3]==Schedule.ON,loss=c[2]==Schedule.ON&&c[3]==Schedule.OFF;add(left,text(gain?"Скасовано відключення":loss?"Додано відключення":shortState(c[2])+" → "+shortState(c[3]),12,DIM,false),2);weighted(r,left,0);if(gain||loss)r.addView(text((gain?"+":"−")+hoursLabel(c[1]-c[0]),12,gain?GREEN:RED,true));add(detail,r,10);}
+   detail.setVisibility(changesOpen167?View.VISIBLE:View.GONE);add(summary,detail,0);h.setOnClickListener(v->{changesOpen167=!changesOpen167;detail.setVisibility(changesOpen167?View.VISIBLE:View.GONE);toggle.setText(changes.size()+" · "+(changesOpen167?"⌃":"⌄"));});add(card,summary,10);
   }
-  // Keep the old interval list as the main view. Only the detail button changes visibility.
-  if(!today){
-   LinearLayout detail=row();detail.setMinimumHeight(dp(48));detail.setPadding(dp(8),dp(4),dp(8),dp(4));weighted(detail,text(expanded?"Згорнути інтервали":"Показати інтервали",13,DIM,true),0);
-   TextView label=(TextView)detail.getChildAt(0);TextView arrow=text(expanded?"⌃":"⌄",20,AMBER,true);arrow.setGravity(Gravity.CENTER);fixed(detail,arrow,26,30,4);detail.setFocusable(true);detail.setContentDescription(expanded?"Згорнути інтервали":"Показати інтервали");
-   detail.setOnClickListener(v->{boolean show=timeline.getVisibility()!=View.VISIBLE;Motion.expand(root);if(today)todayExpanded=show;else tomorrowExpanded=show;timeline.setVisibility(show?View.VISIBLE:View.GONE);label.setText(show?"Згорнути інтервали":"Показати інтервали");detail.setContentDescription(label.getText());if(Motion.enabled(this)){arrow.animate().cancel();arrow.animate().rotation(show?180:0).setDuration(170).start();}else arrow.setRotation(0);arrow.setText("⌄");});
-   arrow.setText("⌄");arrow.setRotation(expanded?180:0);add(card,detail,6);
-  }else expanded=true;
-  timeline.setVisibility(expanded?View.VISIBLE:View.GONE);add(card,timeline,6);add(card,totals,10);if(maybe+unknown>0)add(card,extraSummary,6);add(root,card,12);
+  ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;
+  for(int[] r:DailySchedule167.runs(values)){int k=r[0],end=r[1],state=r[2];boolean active=today&&!suspended&&"current".equals(freshness)&&state!=Schedule.UNKNOWN&&at>=k&&at<end;
+   LinearLayout item=column();item.setPadding(dp(10),dp(9),dp(10),dp(9));item.setMinimumHeight(dp(48));item.setBackground(shape(tint(state),11));
+   LinearLayout band=row();fixed(band,new Glyph(this,theme,state==Schedule.ON?"zap":state==Schedule.OFF?"zap-off":"info",color(state)),20,24,0);weighted(band,text(state==Schedule.ON?"Є світло":state==Schedule.OFF?"Немає світла":shortState(state),13,TEXT,true),6);TextView times=text(Schedule.time(k)+"–"+Schedule.time(end),13,TEXT,true);times.setGravity(Gravity.END);band.addView(times,new LinearLayout.LayoutParams(-2,-2));add(item,band,0);
+   LinearLayout sub=row();weighted(sub,text(hoursLabel(end-k),12,DIM,false),0);if(active)sub.addView(text("Зараз за графіком",11,color(state),true));add(item,sub,4);add(card,item,8);
+  }
+  int on=ScheduleWindow.count(values,Schedule.ON),off=ScheduleWindow.count(values,Schedule.OFF),maybe=ScheduleWindow.count(values,Schedule.MAYBE),unknown=ScheduleWindow.count(values,Schedule.UNKNOWN);
+  LinearLayout totals=row();weighted(totals,scheduleTotal("Зі світлом",on,Schedule.ON),0);weighted(totals,scheduleTotal("Без світла",off,Schedule.OFF),8);add(card,totals,10);
+  if(maybe+unknown>0)add(card,text((maybe>0?"Можливе: "+hoursLabel(maybe):"")+(maybe>0&&unknown>0?" · ":"")+(unknown>0?"Невідомо: "+hoursLabel(unknown):""),12,DIM,false),6);
+  add(root,card,12);
  }
  private int scheduleInk(int state){return theme.scheduleInk(state);}
  private LinearLayout scheduleTotal(String label,int halves,int state){LinearLayout tile=column();tile.setPadding(dp(10),dp(8),dp(10),dp(8));tile.setBackground(shape(tint(state),12));add(tile,text(label,11,DIM,false),0);add(tile,text(hoursLabel(halves),17,color(state),true),3);return tile;}
@@ -808,12 +809,11 @@ public class MainActivity extends Activity {
    int blockStart=root.getChildCount();
   if(entry!=null&&!simpleHome()&&visibleBlock("community"))communityCard(entry);
   captureBlock("community",blockStart);blockStart=root.getChildCount();
-  todaySchedule(now.toLocalDate(),Arrays.copyOf(a,48),idx);captureBlock("today",blockStart);blockStart=root.getChildCount();
+  dailyCard167(now.toLocalDate(),a,freshness);captureBlock("today",blockStart);blockStart=root.getChildCount();
   if(visibleBlock("planner125")&&!simpleHome())planningCard125();captureBlock("planner125",blockStart);blockStart=root.getChildCount();
   if(visibleBlock("sun150")&&!simpleHome())sunCard150();captureBlock("sun150",blockStart);blockStart=root.getChildCount();
   if(visibleBlock("stats150")&&!simpleHome())statsCard150(now);captureBlock("stats150",blockStart);blockStart=root.getChildCount();
   if(visibleBlock("others150")&&!simpleHome())othersCard150();captureBlock("others150",blockStart);blockStart=root.getChildCount();
-  tomorrowSchedule(now.toLocalDate().plusDays(1),Arrays.copyOfRange(a,48,96),freshness);captureBlock("tomorrow",blockStart);blockStart=root.getChildCount();
   JSONObject f=fact();String updated=f==null?"":f.optString("update","");livePublication=meta("cloud",("observed".equals(data==null?"":data.optString("publicationKind"))?"Зафіксовано застосунком: ":"Оператор оновив: ")+(updated.isEmpty()?"невідомо":updated),14);liveVerified=meta("phone","Остання успішна перевірка: "+(fetched==0?"ще немає даних":Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))),4);captureBlock("source",blockStart);
   applyHomeBlocks();
   JSONObject st=data==null?null:data.optJSONObject("lastUpdateStatus");if(st!=null&&"error".equalsIgnoreCase(st.optString("status")))add(root,text("Джерело повідомляє про помилку оновлення",12,AMBER,false),5);if(!message.isEmpty())add(root,text(message,12,AMBER,false),5);JSONObject notice=data==null?null:data.optJSONObject("attention");String displayNotice155=OperatorNotice155.visible(notice==null?"":notice.optString("text",""),Reliability.suspended(data));if(!displayNotice155.isEmpty()){TextView warn=text("Повідомлення оператора ›",12,AMBER,true);warn.setPadding(0,dp(7),0,dp(7));warn.setOnClickListener(v->sheet("Повідомлення оператора",displayNotice155,l->{}));add(root,warn,4);}
@@ -853,11 +853,11 @@ public class MainActivity extends Activity {
   LinearLayout help=groupSettings8("ПІДТРИМКА");settingsRow8(help,"Повідомити про помилку",this::bugReport);settingsRow8(help,"Підтримка",()->openLink("https://lampo-svit.pp.ua/support"));}
  }
 
- private final String[] HOME_DEFAULT={"community","today","planner125","sun150","stats150","others150","tomorrow","source"};
+ private final String[] HOME_DEFAULT={"community","today","planner125","sun150","stats150","others150","source"};
  private final Map<String,List<View>> homeParts=new LinkedHashMap<>();
  private String homeMode(){return prefs==null?"compact":prefs.getString("homeMode","compact");}
  private boolean simpleHome(){return "simple".equals(homeMode());}
- private String blockLabel(String id){switch(id){case "sun150":return "Схід і захід сонця";case "stats150":return "Статистика за сьогодні";case "others150":return "Інші адреси";case "planner125":return "Вікно зі світлом та залишок на сьогодні";case "intervals":return "Поточний і наступний інтервали";case "today":return "Графік на сьогодні";case "tomorrow":return "Графік на завтра";case "community":return "Фактична наявність світла";default:return "Джерело й час перевірки";}}
+ private String blockLabel(String id){switch(id){case "sun150":return "Схід і захід сонця";case "stats150":return "Статистика за сьогодні";case "others150":return "Інші адреси";case "planner125":return "Вікно зі світлом та залишок на сьогодні";case "intervals":return "Поточний і наступний інтервали";case "today":return "Графік відключень";case "tomorrow":return "Графік на завтра";case "community":return "Фактична наявність світла";default:return "Джерело й час перевірки";}}
  private List<String> blockOrder(){ArrayList<String> order=new ArrayList<>();for(String k:prefs.getString("homeOrder",String.join(",",HOME_DEFAULT)).split(","))if(Arrays.asList(HOME_DEFAULT).contains(k)&&!order.contains(k))order.add(k);for(String k:HOME_DEFAULT)if(!order.contains(k))order.add(k);return order;}
  private boolean visibleBlock(String id){return id.equals("today")||prefs.getBoolean("homeShow_"+id,!Arrays.asList("sun150","stats150","others150").contains(id));}
  private void captureBlock(String id,int start){ArrayList<View> parts=new ArrayList<>();while(root.getChildCount()>start){View v=root.getChildAt(start);root.removeViewAt(start);parts.add(v);}homeParts.put(id,parts);}
