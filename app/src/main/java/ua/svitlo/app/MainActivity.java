@@ -101,6 +101,11 @@ public class MainActivity extends Activity {
    final EditText[] fields160=new EditText[3];
    add(l,placeOption("pin",regionName(id),"Змінити область або оператора",false,()->{String cv=fields160[0].getText().toString(),sv=fields160[1].getText().toString(),hv=fields160[2].getText().toString();d[0].dismiss();regionPicker(next->addressForm(next,cv,sv,hv));}),10);
    EditText c=addressField(l,"Населений пункт",city),st=addressField(l,"Вулиця",street),h=addressField(l,"Номер будинку",house);fields160[0]=c;fields160[1]=st;fields160[2]=h;
+   if("kyiv-region".equals(id))add(l,sheetButton("Стара або інша назва вулиці",false,()->{
+    List<String> variants=StreetAliases169.alternatives(id,c.getText().toString(),st.getText().toString());
+    if(variants.isEmpty()){new AlertDialog.Builder(this).setTitle("Іншу назву не знайдено").setMessage("Пілотний перелік охоплює лише окремі перейменування Білої Церкви. Введи повну назву або перевір джерело.").setNegativeButton("Назад",null).setPositiveButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();return;}
+    String[] names=variants.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Варіанти з переліку 2022 року").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).setNeutralButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();
+   }),8);
    add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
    add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
