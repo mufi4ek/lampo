@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
    add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
    add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
+   if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
   });
  }
  private void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
@@ -459,11 +460,27 @@ public class MainActivity extends Activity {
   headerAction(quick,"share","Поділитися графіком",()->{d[0].dismiss();shareAddress(a);});add(l,quick,8);
   LinearLayout menu=column();menu.setPadding(dp(6),dp(2),dp(6),dp(2));menu.setBackground(shape(0xff292b32,16));add(l,menu,10);
   if(!a.optBoolean("groupOnly",false)){menuAction108(menu,"refresh","Перевірити підчергу",TEXT,()->{d[0].dismiss();recheckAddress(index,a);});menuAction108(menu,"zap","Підчерга спільноти (Beta)",TEXT,()->{d[0].dismiss();addressCommunity119(index,a);});}
+  menuAction108(menu,"edit","Змінити підчергу вручну",TEXT,()->{d[0].dismiss();manualGroup168(index,a);});
   menuAction108(menu,"home","Статус будинку",TEXT,()->{d[0].dismiss();houseStatus(a);});
   menuAction108(menu,"clock","Знайти час зі світлом",TEXT,()->{d[0].dismiss();planning();});
   menuAction108(menu,"zap","Фактична наявність світла",TEXT,()->{d[0].dismiss();community(a);});
   menuAction108(menu,"trash","Видалити адресу",RED,()->{d[0].dismiss();removeAddress(index);});
  });}
+ private void manualGroup168(int index,JSONObject existing){
+  String id=existing.optString("region"),old=existing.optString("group");
+  final Dialog[] d=new Dialog[1];d[0]=sheet("Змінити підчергу",existing.optString("address",regionName(id)),l->{
+   add(l,text("Поточна підчерга: "+old.replaceFirst("^GPV",""),16,TEXT,true),8);
+   add(l,text("Зміна застосовується лише до цієї адреси. Оператором нову підчергу не підтверджено.",13,DIM,false),6);
+   if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
+   add(l,sheetButton("Обрати іншу підчергу",true,()->{d[0].dismiss();pick("Обери підчергу",regionName(id),knownGroups(id),true,g->{
+    String proposed=g.startsWith("GPV")?g:"GPV"+g;if(proposed.equals(old))return;
+    new AlertDialog.Builder(this).setTitle("Зберегти ручну зміну?").setMessage(old.replaceFirst("^GPV","")+" → "+proposed.replaceFirst("^GPV","")+"\nПідчергу не перевірено оператором.").setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",(dialog,which)->{
+     if(addresses.optJSONObject(index)!=existing||!old.equals(existing.optString("group")))return;
+     try{String oldWidgetKey=Alerts.key(existing);existing.put("group",proposed).put("addressChecked",0);existing.remove("lookupPath");ScheduleWidget.rebind(this,oldWidgetKey,existing);if(index==selected){group=proposed;loadCache(region);}persist();PushSync.schedule(this,true);render();}catch(Exception ignored){}
+    }).show();
+   });}),10);
+  });
+ }
  private void recheckAddress(int index,JSONObject existing){String id=existing.optString("region");JSONArray path=existing.optJSONArray("lookupPath");
   if(path==null){new AlertDialog.Builder(this).setTitle("Повторна перевірка адреси").setMessage("Для адреси зі старої версії потрібно один раз обрати точну адресу в довіднику оператора. Поточну підчергу не буде змінено без підтвердження.").setNegativeButton("Скасувати",null).setPositiveButton("Перевірити",(d,w)->{recheckIndex=index;lookupRegion=id;addAddress();}).show();return;}
   new AlertDialog.Builder(this).setTitle("Перевірити підчергу?").setMessage("Надішлемо ідентифікатори збереженої адреси довіднику цього оператора.").setNegativeButton("Скасувати",null).setPositiveButton("Перевірити",(d,w)->{
