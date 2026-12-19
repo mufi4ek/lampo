@@ -106,6 +106,19 @@ public class MainActivity extends Activity {
     if(variants.isEmpty()){new AlertDialog.Builder(this).setTitle("Іншу назву не знайдено").setMessage("Пілотний перелік охоплює лише окремі перейменування Білої Церкви. Введи повну назву або перевір джерело.").setNegativeButton("Назад",null).setPositiveButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();return;}
     String[] names=variants.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Варіанти з переліку 2022 року").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).setNeutralButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();
    }),8);
+   if("kyiv-region".equals(id))add(l,sheetButton("Переглянути архівні підказки (Beta)",false,()->{
+    String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();
+    AddressHints172.Hint hint=AddressHints172.find(id,cv,sv,hv);
+    if(hint==null){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Пілот: 18 будинків вул. Київської, м. Тетіїв. Відсутність запису не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
+    sheet("Архівна підказка (Beta)",cv+", "+sv+", "+hv,body->{
+     add(body,text("Дані стороннього сервісу, не підтвердження ДТЕК. Дати сторінок, не дати перевірки підчерги оператором.",13,DIM,false),6);
+     add(body,text("18.12.2026 · "+hint.recent,18,AMBER,true),8);add(body,text("21.10.2026 · "+hint.old,15,TEXT,false),4);
+     if(!hint.recent.equals(hint.old))add(body,text("Дані відрізняються. Необхідно перевірити свою підчергу.",13,AMBER,true),6);
+     add(body,sheetButton("Джерело: Без Світла, 18.12 ↗",false,()->openLink(AddressHints172.RECENT)),8);
+     add(body,sheetButton("Архів джерела, 21.10 ↗",false,()->openLink(AddressHints172.OLD)),6);
+     add(body,sheetButton("Перевірити в ДТЕК ↗",true,()->openLink(AddressHints172.OPERATOR)),8);
+    });
+   }),8);
    add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
    add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
