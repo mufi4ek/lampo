@@ -108,8 +108,9 @@ public class MainActivity extends Activity {
    }),8);
    if("kyiv-region".equals(id))add(l,sheetButton("Переглянути архівні підказки (Beta)",false,()->{
     String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();
-    List<AddressCatalog173.Observation> hints=AddressCatalog173.find(id,cv,sv,hv);
-    if(hints.isEmpty()){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Пілот: 32 будинки у Тетієві та Білій Церкві. Відсутність запису не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
+    RemoteCatalog174 remote=readCatalog174();
+    List<AddressCatalog173.Observation> hints=remote==null?AddressCatalog173.find(id,cv,sv,hv):remote.find(id,cv,sv,hv);
+    if(hints.isEmpty()){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Відсутність запису у довіднику не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
     sheet("Архівна підказка (Beta)",cv+", "+sv+", "+hv,body->{
      add(body,text("Архівні дані стороннього сервісу, не підтвердження ДТЕК. Дати сторінок, не дати перевірки підчерги оператором.",13,DIM,false),6);
      for(AddressCatalog173.Observation o:hints){add(body,text(o.date+" · "+o.groups,16,AMBER,true),8);add(body,sheetButton("Джерело: Без Світла ↗",false,()->openLink(o.source)),4);}
@@ -117,12 +118,22 @@ public class MainActivity extends Activity {
      add(body,sheetButton("Перевірити в ДТЕК ↗",true,()->openLink(AddressHints172.OPERATOR)),8);
     });
    }),8);
+   if("kyiv-region".equals(id)){
+    RemoteCatalog174 saved=readCatalog174();TextView info174=text(saved==null?"Вбудований довідник · 32 адреси":"Збережений довідник · ревізія "+saved.revision,12,DIM,false);add(l,info174,4);
+    add(l,sheetButton("Оновити довідник",false,()->{
+     loadAddress("Оновлення довідника",()->{try{String raw=download(RemoteCatalog174.URL,RemoteCatalog174.LIMIT);RemoteCatalog174.parse(raw);return new JSONObject().put("catalog",raw);}catch(Exception e){return new JSONObject();}},res->{
+      if(!d[0].isShowing())return;
+      try{RemoteCatalog174 next=RemoteCatalog174.accept(readCatalog174(),res.getString("catalog"));if(!getSharedPreferences("address_catalog174",MODE_PRIVATE).edit().putString("snapshot",next.raw).commit())throw new IOException();info174.setText("Збережений довідник · ревізія "+next.revision);Toast.makeText(this,"Довідник оновлено",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не вдалося оновити. Попередній довідник збережено.",Toast.LENGTH_LONG).show();}
+     },()->{});
+    }),6);
+   }
    add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
    add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
    if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
   });
  }
+ private RemoteCatalog174 readCatalog174(){try{return RemoteCatalog174.parse(getSharedPreferences("address_catalog174",MODE_PRIVATE).getString("snapshot",null));}catch(Exception e){return null;}}
  private void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
  private void resolveEnteredAddress117(String id,String city,String street,String house,String district){
   lookupRegion=id;pendingLookupPath=null;
