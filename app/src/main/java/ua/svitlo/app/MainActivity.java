@@ -108,14 +108,12 @@ public class MainActivity extends Activity {
    }),8);
    if("kyiv-region".equals(id))add(l,sheetButton("Переглянути архівні підказки (Beta)",false,()->{
     String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();
-    AddressHints172.Hint hint=AddressHints172.find(id,cv,sv,hv);
-    if(hint==null){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Пілот: 18 будинків вул. Київської, м. Тетіїв. Відсутність запису не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
+    List<AddressCatalog173.Observation> hints=AddressCatalog173.find(id,cv,sv,hv);
+    if(hints.isEmpty()){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Пілот: 32 будинки у Тетієві та Білій Церкві. Відсутність запису не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
     sheet("Архівна підказка (Beta)",cv+", "+sv+", "+hv,body->{
-     add(body,text("Дані стороннього сервісу, не підтвердження ДТЕК. Дати сторінок, не дати перевірки підчерги оператором.",13,DIM,false),6);
-     add(body,text("18.12.2026 · "+hint.recent,18,AMBER,true),8);add(body,text("21.10.2026 · "+hint.old,15,TEXT,false),4);
-     if(!hint.recent.equals(hint.old))add(body,text("Дані відрізняються. Необхідно перевірити свою підчергу.",13,AMBER,true),6);
-     add(body,sheetButton("Джерело: Без Світла, 18.12 ↗",false,()->openLink(AddressHints172.RECENT)),8);
-     add(body,sheetButton("Архів джерела, 21.10 ↗",false,()->openLink(AddressHints172.OLD)),6);
+     add(body,text("Архівні дані стороннього сервісу, не підтвердження ДТЕК. Дати сторінок, не дати перевірки підчерги оператором.",13,DIM,false),6);
+     for(AddressCatalog173.Observation o:hints){add(body,text(o.date+" · "+o.groups,16,AMBER,true),8);add(body,sheetButton("Джерело: Без Світла ↗",false,()->openLink(o.source)),4);}
+     if(AddressCatalog173.ambiguous(hints))add(body,text("Дані відрізняються або вказано кілька підчерг. Перевір свою підчергу.",13,AMBER,true),6);
      add(body,sheetButton("Перевірити в ДТЕК ↗",true,()->openLink(AddressHints172.OPERATOR)),8);
     });
    }),8);
