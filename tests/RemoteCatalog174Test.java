@@ -4,6 +4,7 @@ public final class RemoteCatalog174Test{
  String line="kyiv-region\tбіла церква\tвул. тестова\t20/Б\t2020-02-29\t2.2,5.2\thttps://bezsvitla.com.ua/kyivska-oblast/test\n";
  String raw="LAMPO-ADDRESS-1\t2\n"+line;RemoteCatalog174 c=RemoteCatalog174.parse(raw);
  assert c.revision==2;
+ boolean invalidUtf8=false;try{RemoteCatalog174.parse(raw.replace("тестова","тест\uFFFDова"));}catch(RuntimeException e){invalidUtf8=true;}assert invalidUtf8;
  assert c.find("kyiv-region","м. Біла Церква","вулиця Тестова","20/Б").get(0).groups.equals("2.2 / 5.2");
  assert c.find("kyiv-region","Біла Церква","вул. Тестова","20Б").isEmpty();
  assert c.find("kyiv","Біла Церква","вул. Тестова","20/Б").isEmpty();
