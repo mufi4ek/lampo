@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
  private final Runnable progressTimeout=()->{showRefreshProgress=false;updateMetadata();};
  private long lastAttempt=0,fetched=0; private ScrollView scroll; private LinearLayout root; private HorizontalScrollView placesScroll; private int placesOffset=0; private boolean revealPlace=false; private Snow snowOverlay;
  @Override public void onCreate(Bundle state){prefs=getSharedPreferences("lampa",MODE_PRIVATE);theme=new LampoTheme(this,prefs);if(light())setTheme(android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(state);if(getResources().getConfiguration().smallestScreenWidthDp<600)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);if(state!=null){tab=state.getInt("tab",0);addressDetail=state.getBoolean("addressDetail",false);}group=prefs.getString("group","");source=prefs.getString("source","");try{addresses=new JSONArray(prefs.getString("addresses","[]"));}catch(Exception ignored){} selected=prefs.getInt("selectedAddress",-1);for(int i=0;i<addresses.length();i++){JSONObject p=addresses.optJSONObject(i);if(p!=null&&p.optBoolean("pinned",false)){selected=i;break;}}JSONObject initial=addresses.optJSONObject(selected);if(initial!=null)group=initial.optString("group","");else if(addresses.length()>0){selected=0;initial=addresses.optJSONObject(0);if(initial!=null)group=initial.optString("group","");}fetched=prefs.getLong("fetched",0);try{data=new JSONObject(prefs.getString("data","{}"));}catch(Exception ignored){}JSONObject e=addresses.optJSONObject(selected);region=e==null?"kyiv-region":e.optString("region","kyiv-region");if(!prefs.contains("data_kyiv-region")&&data!=null&&"kyiv-region".equals(data.optString("regionId"))){storeCache("kyiv-region",data,source,fetched);}loadCache(region);render();if(state==null)launchBulb();handler.post(()->{if(!isDestroyed()){Alerts.configure(this,true);refresh(false,false);refreshOverview(false);if(!handleWidget(getIntent()))handleShared(getIntent());}});}
- @Override public void onResume(){super.onResume();foreground=true;if(prefs!=null)Alerts.status(this);startLocation150();applyAddressRules150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){loadCache(region);refreshHome();Alerts.configure(this,false);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(!Updates.resume(this,executor)&&Reliability.validatedInternet127(this)&&prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){Updates.check(this,executor,false);}}if(prefs!=null&&RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),Reliability.poll(this)))refresh(false,false);}
+ @Override public void onResume(){super.onResume();foreground=true;if(prefs!=null)Alerts.status(this);startLocation150();applyAddressRules150();updateMetadata();if(snowOverlay!=null)snowOverlay.invalidate();watchNetwork();handler.removeCallbacks(ticker);handler.postDelayed(ticker,30000);if(prefs!=null){refreshCatalog190(false,null);loadCache(region);refreshHome();Alerts.configure(this,false);Alerts.scan(this);explainUsage();sendUsage();long now=System.currentTimeMillis();if(!Updates.resume(this,executor)&&Reliability.validatedInternet127(this)&&prefs.getBoolean("autoUpdates",true)&&now-prefs.getLong("lastUpdateCheck",0)>21600000){Updates.check(this,executor,false);}}if(prefs!=null&&RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),Reliability.poll(this)))refresh(false,false);}
  @Override public void onPause(){clearSlide111();flushAddressPreferences();foreground=false;stopLocation150();showRefreshProgress=false;handler.removeCallbacks(progressTimeout);updateMetadata();handler.removeCallbacks(ticker);stopNetwork();super.onPause();}
  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){weatherMemo151.clear();slotMemo151.clear();HistoryStore.clearMemo159();}}
  @Override public void onDestroy(){weatherMemo151.clear();slotMemo151.clear();cancelRender147();clearSlide111();plannerRefresh150=null;handler.removeCallbacks(applyAddressPreferences);handler.removeCallbacks(apiPreferenceRefresh);handler.removeCallbacks(ticker);stopNetwork();if(locationDialog!=null)locationDialog.dismiss();geocodeExecutor.shutdownNow();executor.shutdownNow();scheduleExecutor.shutdownNow();handler.removeCallbacks(progressTimeout);addressExecutor.shutdownNow();weatherWorker150.shutdownNow();reportsWorker.shutdownNow();addressSchedules.close();super.onDestroy();}
@@ -101,10 +101,10 @@ public class MainActivity extends Activity {
    final EditText[] fields160=new EditText[3];
    add(l,placeOption("pin",regionName(id),"Змінити область або оператора",false,()->{String cv=fields160[0].getText().toString(),sv=fields160[1].getText().toString(),hv=fields160[2].getText().toString();d[0].dismiss();regionPicker(next->addressForm(next,cv,sv,hv));}),10);
    EditText c=addressField(l,"Населений пункт",city),st=addressField(l,"Вулиця",street),h=addressField(l,"Номер будинку",house);fields160[0]=c;fields160[1]=st;fields160[2]=h;
-   if("kyiv-region".equals(id))add(l,sheetButton("Стара або інша назва вулиці",false,()->{
+   if("kyiv-region".equals(id)||"kyiv".equals(id))add(l,sheetButton("Стара або інша назва вулиці",false,()->{
     List<String> variants=StreetAliases169.alternatives(id,c.getText().toString(),st.getText().toString());
-    if(variants.isEmpty()){new AlertDialog.Builder(this).setTitle("Іншу назву не знайдено").setMessage("Пілотний перелік охоплює лише окремі перейменування Білої Церкви. Введи повну назву або перевір джерело.").setNegativeButton("Назад",null).setPositiveButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();return;}
-    String[] names=variants.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Варіанти з переліку 2022 року").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).setNeutralButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();
+    if(variants.isEmpty()){new AlertDialog.Builder(this).setTitle("Іншу назву не знайдено").setMessage("Перелік охоплює лише окремі перейменування Києва та Білої Церкви. Введи повну назву або перевір джерело.").setNegativeButton("Назад",null).setPositiveButton("Джерело",(x,y)->openLink(StreetAliases169.source(id))).show();return;}
+    String[] names=variants.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Варіанти з переліку перейменувань").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).setNeutralButton("Джерело",(x,y)->openLink(StreetAliases169.source(id))).show();
    }),8);
    if("kyiv-region".equals(id))add(l,sheetButton("Переглянути архівні підказки (Beta)",false,()->{
     String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();
@@ -119,19 +119,29 @@ public class MainActivity extends Activity {
     });
    }),8);
    if("kyiv-region".equals(id)){
-    RemoteCatalog174 saved=readCatalog174();TextView info174=text(saved==null?"Вбудований довідник · 32 адреси":"Збережений довідник · ревізія "+saved.revision,12,DIM,false);add(l,info174,4);
-    add(l,sheetButton("Оновити довідник",false,()->{
-     loadAddress("Оновлення довідника",()->{try{String raw=download(RemoteCatalog174.URL,RemoteCatalog174.LIMIT);RemoteCatalog174.parse(raw);return new JSONObject().put("catalog",raw);}catch(Exception e){return new JSONObject();}},res->{
-      if(!d[0].isShowing())return;
-      try{RemoteCatalog174 next=RemoteCatalog174.accept(readCatalog174(),res.getString("catalog"));if(!getSharedPreferences("address_catalog174",MODE_PRIVATE).edit().putString("snapshot",next.raw).commit())throw new IOException();info174.setText("Збережений довідник · ревізія "+next.revision);Toast.makeText(this,"Довідник оновлено",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не вдалося оновити. Попередній довідник збережено.",Toast.LENGTH_LONG).show();}
-     },()->{});
+    TextView info174=text(catalogLabel190(),12,DIM,false);add(l,info174,4);
+    add(l,sheetButton("Пошук вулиці у довіднику",false,()->{
+     RemoteCatalog174 remote=readCatalog174();List<String> matches=remote==null?Collections.emptyList():remote.suggest(id,c.getText().toString(),st.getText().toString());
+     if(matches.isEmpty()){Toast.makeText(this,"Немає варіантів у збереженому довіднику",Toast.LENGTH_SHORT).show();return;}
+     String[] names=matches.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Вулиці · архівний довідник").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).show();
     }),6);
+    add(l,sheetButton("Оновити довідник",false,()->refreshCatalog190(true,()->{if(d[0]!=null&&d[0].isShowing())info174.setText(catalogLabel190());})),6);
+    refreshCatalog190(false,()->{if(d[0]!=null&&d[0].isShowing())info174.setText(catalogLabel190());});
    }
    add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
    add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
    add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
-   if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
+   if("kyiv-region".equals(id)||"kyiv".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("kyiv".equals(id)?"https://www.dtek-kem.com.ua/ua/shutdowns":"https://www.dtek-krem.com.ua/ua/shutdowns")),8);
   });
+ }
+ private boolean catalogBusy190=false;private long catalogAttempt190=0;
+ private String catalogLabel190(){RemoteCatalog174 n=readCatalog174();long checked=getSharedPreferences("address_catalog174",MODE_PRIVATE).getLong("checked",0),now=System.currentTimeMillis();return (n==null?"Вбудований довідник · 32 адреси":"Збережений довідник · ревізія "+n.revision)+(RemoteCatalog174.due(checked,now,RemoteCatalog174.SUCCESS_INTERVAL)?" · перевірка прострочена":" · перевірено "+new java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.ROOT).format(new java.util.Date(checked)));}
+ private void refreshCatalog190(boolean manual,Runnable after){
+  long now=System.currentTimeMillis();android.content.SharedPreferences cp=getSharedPreferences("address_catalog174",MODE_PRIVATE);
+  if(catalogBusy190){if(manual)Toast.makeText(this,"Оновлення вже триває",Toast.LENGTH_SHORT).show();return;}
+  if(!manual&&(!Reliability.validatedInternet127(this)||!RemoteCatalog174.due(cp.getLong("checked",0),now,RemoteCatalog174.SUCCESS_INTERVAL)||!RemoteCatalog174.due(catalogAttempt190,now,RemoteCatalog174.RETRY_INTERVAL)))return;
+  catalogBusy190=true;catalogAttempt190=now;
+  executor.execute(()->{boolean ok=false;try{String raw=download(RemoteCatalog174.URL,RemoteCatalog174.LIMIT);RemoteCatalog174 next=RemoteCatalog174.accept(readCatalog174(),raw);ok=cp.edit().putString("snapshot",next.raw).putLong("checked",System.currentTimeMillis()).commit();}catch(Exception ignored){}final boolean success=ok;handler.post(()->{catalogBusy190=false;if(isFinishing()||isDestroyed())return;if(after!=null)after.run();if(manual)Toast.makeText(this,success?"Довідник оновлено":"Не вдалося оновити. Попередній довідник збережено.",Toast.LENGTH_LONG).show();});});
  }
  private RemoteCatalog174 readCatalog174(){try{return RemoteCatalog174.parse(getSharedPreferences("address_catalog174",MODE_PRIVATE).getString("snapshot",null));}catch(Exception e){return null;}}
  private void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
@@ -498,7 +508,7 @@ public class MainActivity extends Activity {
   final Dialog[] d=new Dialog[1];d[0]=sheet("Змінити підчергу",existing.optString("address",regionName(id)),l->{
    add(l,text("Поточна підчерга: "+old.replaceFirst("^GPV",""),16,TEXT,true),8);
    add(l,text("Зміна застосовується лише до цієї адреси. Оператором нову підчергу не підтверджено.",13,DIM,false),6);
-   if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
+   if("kyiv-region".equals(id)||"kyiv".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("kyiv".equals(id)?"https://www.dtek-kem.com.ua/ua/shutdowns":"https://www.dtek-krem.com.ua/ua/shutdowns")),8);
    add(l,sheetButton("Обрати іншу підчергу",true,()->{d[0].dismiss();pick("Обери підчергу",regionName(id),knownGroups(id),true,g->{
     String proposed=g.startsWith("GPV")?g:"GPV"+g;if(proposed.equals(old))return;
     new AlertDialog.Builder(this).setTitle("Зберегти ручну зміну?").setMessage(old.replaceFirst("^GPV","")+" → "+proposed.replaceFirst("^GPV","")+"\nПідчергу не перевірено оператором.").setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",(dialog,which)->{

@@ -4,6 +4,13 @@ public final class RemoteCatalog174Test{
  String line="kyiv-region\tбіла церква\tвул. тестова\t20/Б\t2020-02-29\t2.2,5.2\thttps://bezsvitla.com.ua/kyivska-oblast/test\n";
  String raw="LAMPO-ADDRESS-1\t2\n"+line;RemoteCatalog174 c=RemoteCatalog174.parse(raw);
  assert c.revision==2;
+ assert c.find("kyiv-region","Біла Церква","вулиця тестова","20/б").size()==1;
+ assert c.suggest("kyiv-region","біла церква","тес").equals(java.util.Arrays.asList("вул. тестова"));
+ assert c.suggest("kyiv","Біла Церква","тес").isEmpty();
+ assert RemoteCatalog174.due(100,99,1000)&&!RemoteCatalog174.due(100,101,1000);
+ assert StreetAliases169.alternatives("kyiv","м. Київ","проспект Мінський").contains("просп. Литовський");
+ assert StreetAliases169.alternatives("kyiv-region","Київ","проспект Мінський").isEmpty();
+ boolean invalidUtf8=false;try{RemoteCatalog174.parse(raw.replace("тестова","тест\uFFFDова"));}catch(RuntimeException e){invalidUtf8=true;}assert invalidUtf8;
  assert c.find("kyiv-region","м. Біла Церква","вулиця Тестова","20/Б").get(0).groups.equals("2.2 / 5.2");
  assert c.find("kyiv-region","Біла Церква","вул. Тестова","20Б").isEmpty();
  assert c.find("kyiv","Біла Церква","вул. Тестова","20/Б").isEmpty();
