@@ -15,7 +15,7 @@ final class LampoTheme {
  int fg(int c){if(c==AMBER)c=accent();if(!light())return c;if(c==TEXT)return 0xff191b20;if(c==DIM)return 0xff555961;if(c==GREEN)return 0xff146535;if(c==RED)return 0xffa52a38;if(c==BG)return BG;if(c==accent()||c==AMBER)return 0xff795711;int r=(c>>16)&255,g=(c>>8)&255,b=c&255;if(r+g+b>450)return android.graphics.Color.rgb(r*55/100,g*55/100,b*55/100);return c;}
  int surface(int c){if(c==AMBER)return accent();String theme=prefs==null?"dark":prefs.getString("theme","dark");if("amoled".equals(theme)&&(c==BG||c==PANEL))return c==BG?0xff000000:0xff151619;if(!light())return c;if(c==BG)return 0xfff2f3f5;if(c==PANEL)return 0xffffffff;int r=(c>>16)&255,g=(c>>8)&255,b=c&255;if(Math.max(r,Math.max(g,b))<110)return android.graphics.Color.rgb(220+r/4,220+g/4,220+b/4);return c;}
  int dp(float v){return Math.round(v*context.getResources().getDisplayMetrics().density);}
- boolean glass(){return prefs!=null&&prefs.getBoolean("glassEffectBeta",false)&&!simpleHome()&&!Reliability.saver(context);}
+ boolean glass(){return false;}
  boolean translucent(){return glass()&&prefs.getBoolean("glassTransparent",true);}
  GradientDrawable glassSurface(int r){return gloss(PANEL,BG,r);}
  GradientDrawable gloss(int c,int end,int r){int base=surface(c),bottom=surface(end);GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{mix(base,0xffffffff,light()?.55f:.23f),mix(base,light()?0xffb3c8df:0xff3b5169,.35f),mix(bottom,base,.35f),mix(base,0xff7695b6,light()?.18f:.27f)});if(translucent()){int[] colors=d.getColors();for(int i=0;i<colors.length;i++)colors[i]=(colors[i]&0xffffff)|(i==0?0xd9000000:0xa8000000);d.setColors(colors);}d.setCornerRadius(dp(r));d.setStroke(dp(1),light()?0xffa9bacc:0xff8296ad);return d;}
