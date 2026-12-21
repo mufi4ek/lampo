@@ -28,13 +28,24 @@ final class RemoteCatalog174 {
   return new RemoteCatalog174(rev,raw,rows);
  }
  static RemoteCatalog174 accept(RemoteCatalog174 old,String raw){RemoteCatalog174 next=parse(raw);if(old!=null&&(next.revision<old.revision||next.revision==old.revision&&!next.raw.equals(old.raw)))throw new IllegalArgumentException("revision");return next;}
+ static boolean due(long last,long now,long interval){return last<=0||last>now||now-last>=interval;}
+ static final long SUCCESS_INTERVAL=6*60*60*1000L, RETRY_INTERVAL=15*60*1000L;
+ static String houseKey(String v){return java.text.Normalizer.normalize(v==null?"":v,java.text.Normalizer.Form.NFKC).trim().toUpperCase(Locale.ROOT);}
+ List<String> suggest(String region,String city,String street){
+  String c=StreetAliases169.key(city).replaceFirst("^(м\\.\\s*|місто )",""),q=StreetAliases169.key(street);
+  if(StreetAliases169.bare(q).length()<2)return Collections.emptyList();
+  TreeSet<String> names=new TreeSet<>();
+  for(String[] a:rows)if(a[0].equals(region)&&a[1].equals(c)&&(a[2].startsWith(q)||StreetAliases169.bare(a[2]).startsWith(q)))names.add(a[2]);
+  return new ArrayList<>(names).subList(0,Math.min(12,names.size()));
+ }
  List<AddressCatalog173.Observation> find(String region,String city,String street,String house){
   List<AddressCatalog173.Observation> out=new ArrayList<>();
-  String c=StreetAliases169.key(city).replaceFirst("^(м\\.\\s*|місто )",""),s=StreetAliases169.key(street),h=house==null?"":house.trim();
-  for(String[] a:rows)if(a[0].equals(region)&&a[1].equals(c)&&a[2].equals(s)&&a[3].equals(h)){
+  String c=StreetAliases169.key(city).replaceFirst("^(м\\.\\s*|місто )",""),s=StreetAliases169.key(street),h=houseKey(house);
+  for(String[] a:rows)if(a[0].equals(region)&&a[1].equals(c)&&a[2].equals(s)&&houseKey(a[3]).equals(h)){
    String[] d=a[4].split("-");out.add(new AddressCatalog173.Observation(d[2]+"."+d[1]+"."+d[0],a[5].replace(","," / "),a[6]));
   }
   out.sort((a,b)->(b.date.substring(6)+b.date.substring(3,5)+b.date.substring(0,2)).compareTo(a.date.substring(6)+a.date.substring(3,5)+a.date.substring(0,2)));
   return out;
  }
 }
+
