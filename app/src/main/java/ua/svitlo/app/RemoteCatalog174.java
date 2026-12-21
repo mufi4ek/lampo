@@ -9,7 +9,7 @@ final class RemoteCatalog174 {
  final int revision;final String raw;final List<String[]> rows;
  private RemoteCatalog174(int revision,String raw,List<String[]> rows){this.revision=revision;this.raw=raw;this.rows=rows;}
  static RemoteCatalog174 parse(String raw){
-  if(raw==null||raw.length()>LIMIT||raw.getBytes(StandardCharsets.UTF_8).length>LIMIT||raw.indexOf('\r')>=0||!raw.endsWith("\n"))throw new IllegalArgumentException("size");
+  if(raw==null||raw.length()>LIMIT||raw.getBytes(StandardCharsets.UTF_8).length>LIMIT||raw.indexOf('\r')>=0||raw.indexOf('\uFFFD')>=0||!raw.endsWith("\n"))throw new IllegalArgumentException("size");
   String[] lines=raw.substring(0,raw.length()-1).split("\n",-1);
   if(lines.length<2||lines.length>4001||!lines[0].matches("LAMPO-ADDRESS-1\t[1-9][0-9]{0,8}"))throw new IllegalArgumentException("header");
   int rev=Integer.parseInt(lines[0].split("\t")[1]);Set<String> keys=new HashSet<>();List<String[]> rows=new ArrayList<>();
