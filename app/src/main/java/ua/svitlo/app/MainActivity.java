@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
   if(catalogRefresh178Busy||!Reliability.validatedInternet127(this))return;
   SharedPreferences cp=getSharedPreferences("address_catalog174",MODE_PRIVATE);
   long now=System.currentTimeMillis(),last=cp.getLong("lastAttempt178",0);
-  if(last<=now&&now-last<21600000L)return;
+  if(last>0&&last<=now&&now-last<21600000L)return;
   catalogRefresh178Busy=true;
   cp.edit().putLong("lastAttempt178",now).apply();
   addressExecutor.execute(()->{try{
