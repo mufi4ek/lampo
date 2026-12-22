@@ -688,7 +688,7 @@ public class MainActivity extends Activity {
  private String hoursLabel(int halves){return ScheduleFormatter.hoursLabel(halves);}
  private LinearLayout mini(String icon,String title,String subtitle,int state){LinearLayout l=row();l.setPadding(dp(10),dp(12),dp(10),dp(12));l.setMinimumHeight(dp(84));l.setBackground(shape(tint(state),18));fixed(l,new Glyph(this,theme,icon,color(state)),29,29,0);LinearLayout t=column();add(t,text(title,17,TEXT,true),0);if(!subtitle.isEmpty())add(t,text(subtitle,13,DIM,false),4);weighted(l,t,8);return l;}
  private TextView meta(String kind,String value,int gap){LinearLayout r=row();fixed(r,new Glyph(this,theme,kind,DIM),19,19,0);TextView t=text(value,12,DIM,false);weighted(r,t,9);add(root,r,gap);return t;}
- private int tab=0; private long lastUsage=0;
+ int tab=0; private long lastUsage=0;
  private class PullScroll extends ScrollView{
   float startX,startY;boolean top,pulling;
   PullScroll(){super(MainActivity.this);}
