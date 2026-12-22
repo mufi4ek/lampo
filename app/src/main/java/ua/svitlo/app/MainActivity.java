@@ -597,7 +597,7 @@ public class MainActivity extends Activity {
   }catch(JSONException ignored){}
  }
  private void lookupError(String detail,Runnable retry){final Dialog[] d=new Dialog[1];d[0]=sheet("Не вдалося знайти адресу",detail,l->{add(l,sheetButton("Спробувати ще раз",true,()->{d[0].dismiss();retry.run();}),14);add(l,sheetButton("Перевірити на сайті ДТЕК",false,()->openLink(site(lookupRegion))),8);add(l,sheetButton("Обрати підчергу вручну",false,()->{d[0].dismiss();choose();}),8);});}
- private interface Lookup{JSONObject run()throws Exception;}
+ interface Lookup{JSONObject run()throws Exception;}
  void loadAddress(String title,Lookup task,java.util.function.Consumer<JSONObject> done,Runnable retry){
   Dialog d=sheet(title,"Отримуємо дані з джерела",l->{ProgressBar progress=new ProgressBar(this);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(AMBER));centerAdd(l,progress,38,38,20);add(l,text("Потрібне підключення до інтернету",13,DIM,false),12);});
   addressExecutor.execute(()->{try{JSONObject value=task.run();runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();done.accept(value);}});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();lookupError("Джерело не відповідає або не підтримує цей запит. Перевір інтернет і спробуй ще раз.",retry);}});}});
