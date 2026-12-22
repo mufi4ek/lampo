@@ -752,7 +752,7 @@ public class MainActivity extends Activity {
   updatePlanning125();updateMetadata();if(!reportCardKey.isEmpty()&&visibleBlock("community")&&!simpleHome()){updateReportCard(reportCardKey);loadReports(region,group,"read",false);}
  }
  private void refreshHome(){if(tab!=0||outgoing111!=null||isFinishing()||isDestroyed())return;if(root==null)render();else updateLive();}
- private int navIndex111(int page){return page==0?0:page==3?1:2;}
+ private int navIndex111(int page){return HomeScreenState.navIndex111(page);}
  private ScrollView newScroll111(){ScrollView v=new PullScroll();v.setFillViewport(true);v.setVerticalScrollBarEnabled(false);v.setBackgroundColor(theme.translucent()?android.graphics.Color.TRANSPARENT:surface(BG));return v;}
  private final Runnable slideWatchdog132=()->{if(outgoing111!=null){clearSlide111();if(foreground&&tab==0)refreshHome();}};
  private void clearSlide111(){
@@ -913,11 +913,11 @@ public class MainActivity extends Activity {
 
  private final String[] HOME_DEFAULT={"community","today","planner125","sun150","stats150","others150","source"};
  private final Map<String,List<View>> homeParts=new LinkedHashMap<>();
- private String homeMode(){return prefs==null?"compact":prefs.getString("homeMode","compact");}
- private boolean simpleHome(){return "simple".equals(homeMode());}
- private String blockLabel(String id){switch(id){case "sun150":return "Схід і захід сонця";case "stats150":return "Статистика за сьогодні";case "others150":return "Інші адреси";case "planner125":return "Вікно зі світлом та залишок на сьогодні";case "intervals":return "Поточний і наступний інтервали";case "today":return "Графік відключень";case "tomorrow":return "Графік на завтра";case "community":return "Фактична наявність світла";default:return "Джерело й час перевірки";}}
+ private String homeMode(){return HomeScreenState.homeMode(prefs);}
+ private boolean simpleHome(){return HomeScreenState.simpleHome(prefs);}
+ private String blockLabel(String id){return HomeScreenState.blockLabel(id);}
  private List<String> blockOrder(){ArrayList<String> order=new ArrayList<>();for(String k:prefs.getString("homeOrder",String.join(",",HOME_DEFAULT)).split(","))if(Arrays.asList(HOME_DEFAULT).contains(k)&&!order.contains(k))order.add(k);for(String k:HOME_DEFAULT)if(!order.contains(k))order.add(k);return order;}
- private boolean visibleBlock(String id){return id.equals("today")||prefs.getBoolean("homeShow_"+id,!Arrays.asList("sun150","stats150","others150").contains(id));}
+ private boolean visibleBlock(String id){return HomeScreenState.visibleBlock(prefs,id);}
  private void captureBlock(String id,int start){ArrayList<View> parts=new ArrayList<>();while(root.getChildCount()>start){View v=root.getChildAt(start);root.removeViewAt(start);parts.add(v);}homeParts.put(id,parts);}
  private void applyHomeBlocks(){for(String id:blockOrder()){if(!visibleBlock(id)||(simpleHome()&&(id.equals("community")||id.equals("intervals"))))continue;List<View> views=homeParts.get(id);if(views==null)continue;for(View v:views){ViewGroup.LayoutParams p=v.getLayoutParams();if(p==null)add(root,v,10);else root.addView(v,p);}}}
  private void homeSettings(){
@@ -956,10 +956,10 @@ public class MainActivity extends Activity {
  void updateOffer127(String title,String subtitle,String notes,String button,Runnable yes){if(!updateVisible132()||updateOfferOpen132())return;final Dialog[] ref=new Dialog[1];ref[0]=sheet(title,subtitle,l->{add(l,sheetButton(button,true,()->{ref[0].dismiss();yes.run();}),10);add(l,sheetButton("Пізніше",false,()->ref[0].dismiss()),6);if(!notes.trim().isEmpty()){add(l,text("ЩО НОВОГО",12,DIM,true),14);add(l,text(notes,14,TEXT,false),5);}});updateOffer132=ref[0];ref[0].setOnDismissListener(dialog->{if(updateOffer132==ref[0])updateOffer132=null;});}
  Dialog updateProgress126(String title,android.widget.LinearLayout progress,Runnable cancel){final Dialog[] dialog=new Dialog[1];dialog[0]=sheet(title,"",l->{for(int i=0;i<progress.getChildCount();i++){View child=progress.getChildAt(i);if(child instanceof TextView)((TextView)child).setTextColor(fg(TEXT));if(child instanceof ProgressBar)((ProgressBar)child).setProgressTintList(android.content.res.ColorStateList.valueOf(accent()));}add(l,progress,8);add(l,sheetButton("Скасувати",false,()->{cancel.run();dialog[0].dismiss();}),8);});return dialog[0];}
 
- private String installation(String key){String value=prefs.getString(key,"");if(!value.matches("[a-f0-9]{32}")){value=UUID.randomUUID().toString().replace("-","");prefs.edit().putString(key,value).apply();}return value;}
+ private String installation(String key){return UsagePreferences.installation(prefs,key);}
  private JSONObject apiPost(String path,JSONObject body)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(LAMPO_API+path).openConnection();try{ApiAuth.apply(this,c);c.setConnectTimeout(8000);c.setReadTimeout(12000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}if(c.getResponseCode()!=200)throw new Reliability.HttpError(c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>65536)throw new IOException("Large response");out.write(buf,0,n);}return new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}}
  private boolean usageNoticeOpen=false;
- private boolean usageEnabled(){return prefs.getBoolean("telemetryNoticeSeen",false)&&prefs.getBoolean("telemetry",true);}
+ private boolean usageEnabled(){return UsagePreferences.usageEnabled(prefs);}
  private void explainUsage(){if(prefs.getBoolean("telemetryNoticeSeen",false)||usageNoticeOpen||isFinishing()||isDestroyed())return;if(prefs.contains("telemetry")){prefs.edit().putBoolean("telemetryNoticeSeen",true).apply();return;}usageNoticeOpen=true;Dialog d=updatePrompt126("Статистика використання","Щоб покращувати ЛампоСвіт, ми підраховуємо активні установки. За замовчуванням увімкнено передачу випадкового ідентифікатора установки та версії застосунку. Адреси, координати й історію дій не збираємо. Вимкнути статистику можна зараз або в налаштуваннях.","Продовжити",()->{prefs.edit().putBoolean("telemetry",true).putBoolean("telemetryNoticeSeen",true).apply();sendUsage();if(tab==2)render();},"Вимкнути",()->{prefs.edit().putBoolean("telemetry",false).putBoolean("telemetryNoticeSeen",true).apply();if(tab==2)render();});d.setOnDismissListener(dialog->usageNoticeOpen=false);}
  private void withdrawUsage(){String id=prefs.getString("telemetryId","");if(id.isEmpty())return;executor.execute(()->{try{apiPost("/usage/remove",new JSONObject().put("id",id));if(!usageEnabled())prefs.edit().remove("telemetryId").apply();}catch(Exception ignored){}});}
  private void sendUsage(){if(!usageEnabled()){if(prefs.getBoolean("telemetryNoticeSeen",false)&&prefs.contains("telemetryId"))withdrawUsage();return;}String id=installation("telemetryId");executor.execute(()->{try{if(usageEnabled())apiPost("/usage",new JSONObject().put("id",id).put("version",versionName()));}catch(Exception ignored){}});}
