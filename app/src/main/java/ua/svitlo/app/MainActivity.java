@@ -13,7 +13,7 @@ public class MainActivity extends Activity {
  private static final String LAMPO_API="https://api.lampo.pp.ua";
  private static final String SITE="https://www.dtek-krem.com.ua/ua/shutdowns";
  private String region="kyiv-region",lookupRegion="kyiv-region",streetRegion="";
- private void regionPicker(java.util.function.Consumer<String> done){List<String> names=RegionCatalog.pickerNames();pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
+ void regionPicker(java.util.function.Consumer<String> done){List<String> names=RegionCatalog.pickerNames();pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
  private void loadCache(String id){AddressSchedules.Snapshot s=AddressSchedules.read(this,id);data=s.data;fetched=s.checked;source=data==null?"":data.optString("source",prefs.getString("source_"+id,""));}
  private void storeCache(String id,JSONObject j,String origin,long at){AddressSchedules.Snapshot best=AddressSchedules.read(this,id);if(!RefreshPolicy132.prefer(Alerts.publication(j),at,Alerts.publication(best.data),best.checked)){if(region.equals(id))loadCache(id);return;}prefs.edit().putString("data_"+id,j.toString()).putString("source_"+id,origin).putLong("fetched_"+id,at).apply();if(region.equals(id)){data=j;source=origin;fetched=at;}}
  boolean snowEnabled(){return prefs.getBoolean("snow",true)&&LocalDate.now(Schedule.ZONE).getMonthValue()==12;}
@@ -83,20 +83,16 @@ public class MainActivity extends Activity {
   try{JSONObject cached=new JSONObject(prefs.getString("data_"+id,"{}"));JSONObject fact=cached.optJSONObject("fact"),days=fact==null?null:fact.optJSONObject("data");if(days!=null)for(String day:keys(days)){JSONObject obj=days.optJSONObject(day);if(obj!=null)published.addAll(keys(obj));}}catch(Exception ignored){}
   return RegionCatalog.selectableGroups(id,published);
  }
- private void choose(){String id=lookupRegion;pick("Обрати підчергу",regionName(id),knownGroups(id),true,g->{lookupRegion=id;saveLocation("Підчерга "+g,"GPV"+g,true,"","","",null);});}
- private LinearLayout placeOption(String glyph,String title,String hint,boolean primary,Runnable click){
+ void choose(){String id=lookupRegion;pick("Обрати підчергу",regionName(id),knownGroups(id),true,g->{lookupRegion=id;saveLocation("Підчерга "+g,"GPV"+g,true,"","","",null);});}
+ LinearLayout placeOption(String glyph,String title,String hint,boolean primary,Runnable click){
   LinearLayout v=row();v.setPadding(dp(13),dp(12),dp(13),dp(12));v.setMinimumHeight(dp(68));v.setBackground(shape(primary?0xff3a3322:0xff303137,15));
   fixed(v,new Glyph(this,theme,glyph,primary?AMBER:DIM),32,32,0);LinearLayout labels=column();add(labels,text(title,16,TEXT,true),0);add(labels,text(hint,12,DIM,false),3);weighted(v,labels,12);v.setOnClickListener(w->click.run());return v;
  }
- void addLocation(){recheckIndex=-1;pendingLookupPath=null;final Dialog[] d=new Dialog[1];d[0]=sheet("Додати адресу","Обери спосіб визначення підчерги",l->{
-  add(l,placeOption("pin","Знайти за геолокацією","Визначити адресу та перевірити її",true,()->{d[0].dismiss();askLocation();}),14);
-  add(l,placeOption("home","Ввести адресу вручну","Місто, вулиця та номер будинку",false,()->{d[0].dismiss();regionPicker(id->addressForm(id,"","",""));}),9);
-  add(l,placeOption("zap","Обрати підчергу вручну","Якщо вже знаєш свою підчергу",false,()->{d[0].dismiss();regionPicker(id->{lookupRegion=id;choose();});}),9);
- });}
+ void addLocation(){new AddressFlow(this).show();}
  private EditText addressField(LinearLayout l,String label,String value){
   add(l,text(label,13,DIM,true),10);EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(fg(TEXT));e.setHintTextColor(DIM);e.setHint(label);e.setText(value);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(shape(0xff303137,12));add(l,e,5);return e;
  }
- private void addressForm(String id,String city,String street,String house){
+ void addressForm(String id,String city,String street,String house){
   final Dialog[] d=new Dialog[1];d[0]=sheet("Перевір адресу","Область, населений пункт, вулиця і будинок",l->{
    final EditText[] fields160=new EditText[3];
    add(l,placeOption("pin",regionName(id),"Змінити область або оператора",false,()->{String cv=fields160[0].getText().toString(),sv=fields160[1].getText().toString(),hv=fields160[2].getText().toString();d[0].dismiss();regionPicker(next->addressForm(next,cv,sv,hv));}),10);
@@ -345,7 +341,7 @@ public class MainActivity extends Activity {
   }catch(Exception e){done.accept(Collections.emptyList());}
  }
  private static final int LOCATION_REQUEST=702;
- private void askLocation(){
+ void askLocation(){
   final Dialog[] d=new Dialog[1];d[0]=sheet("Визначити адресу","Лампо одноразово використовує місцезнаходження для підказки адреси. Системний геокодер може обробити координати. Лампо не зберігає координати.",l->{
    add(l,sheetButton("Дозволити та визначити",true,()->{d[0].dismiss();if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)locateAddress();else requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_REQUEST);}),14);
    add(l,sheetButton("Ввести вручну",false,()->{d[0].dismiss();regionPicker(id->addressForm(id,"","",""));}),8);
@@ -645,8 +641,8 @@ public class MainActivity extends Activity {
   addressExecutor.execute(()->{try{JSONObject value=task.run();runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();done.accept(value);}});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();lookupError("Джерело не відповідає або не підтримує цей запит. Перевір інтернет і спробуй ще раз.",retry);}});}});
  }
  private void addAddress(){pendingLookupPath=null;String base=LAMPO_API;if(!base.isEmpty()){serverAddress(new JSONArray(),new ArrayList<>());return;}if(lookupRegion.equals("kyiv-region")){sheet("Пошук за адресою","Довідник ДТЕК Київської області зараз закритий для автоматичних запитів. Обери свою підчергу або перевір адресу на офіційному сайті.",l->{add(l,sheetButton("Обрати підчергу",true,this::choose),12);add(l,sheetButton("Сайт оператора ↗",false,()->openLink(site(lookupRegion))),8);});return;}if(regionIndex(lookupRegion)>=4){sheet("Пошук за адресою","Для цього оператора потрібен сервер адресного пошуку. Можна обрати підчергу вручну.",l->{add(l,sheetButton("Обрати підчергу",true,this::choose),12);add(l,sheetButton("Сервер кешу",false,this::cacheSettings),8);});return;}legacyAddress();}
- private int recheckIndex=-1;
- private JSONArray pendingLookupPath;
+ int recheckIndex=-1;
+ JSONArray pendingLookupPath;
  private void serverAddress(JSONArray path,List<String> labels){String id=lookupRegion,base=LAMPO_API;String url=base+"/address?region="+id+"&path="+encodeSafe(path.toString());loadAddress("Пошук адреси",()->new JSONObject(download(url,256*1024)),res->{if(res.has("error")){lookupError(res.optString("error"),()->serverAddress(path,labels));return;}if(res.has("groups")){List<String> groups=arrayStrings(res.optJSONArray("groups"));if(groups.isEmpty()){lookupError("Підчергу для цієї адреси не знайдено.",()->serverAddress(path,labels));return;}String label=String.join(", ",labels);pendingLookupPath=path;if(groups.size()==1)confirmLocation(label,"GPV"+groups.get(0),"","","",null);else pick("Обери підчергу",label,groups,false,g->confirmLocation(label,"GPV"+g,"","","",null));return;}String prompt=res.optString("prompt","Пошук");final Dialog[] dialog=new Dialog[1];dialog[0]=sheet(prompt,regionName(id),l->{EditText field=new EditText(this);field.setSingleLine(true);field.setHint(res.optString("example","Пошук"));field.setTextColor(fg(TEXT));field.setHintTextColor(DIM);field.setBackground(shape(0xff303137,13));field.setPadding(dp(12),dp(12),dp(12),dp(12));add(l,field,12);add(l,sheetButton("Знайти",true,()->{String q=field.getText().toString().trim();if(q.isEmpty()&&!res.optBoolean("browse")){field.setError("Введи назву або номер");return;}dialog[0].dismiss();serverOptions(path,labels,q,prompt);}),10);if(res.optBoolean("browse"))add(l,sheetButton("Показати список",false,()->{dialog[0].dismiss();serverOptions(path,labels,"",prompt);}),8);});},()->serverAddress(path,labels));}
  private String encodeSafe(String s){try{return URLEncoder.encode(s,"UTF-8");}catch(Exception e){throw new IllegalArgumentException(e);}}
  private void serverOptions(JSONArray path,List<String> labels,String query,String prompt){String url=LAMPO_API+"/address?region="+lookupRegion+"&path="+encodeSafe(path.toString())+"&q="+encodeSafe(query);loadAddress(prompt,()->new JSONObject(download(url,256*1024)),res->{if(res.has("error")){lookupError(res.optString("error"),()->serverOptions(path,labels,query,prompt));return;}JSONArray options=res.optJSONArray("options");if(options==null||options.length()==0){lookupError("Нічого не знайдено. Спробуй інший запит.",()->serverAddress(path,labels));return;}LinkedHashMap<String,String> map=new LinkedHashMap<>();for(int k=0;k<options.length();k++){JSONObject item=options.optJSONObject(k);if(item==null)continue;String title=item.optString("label"),key=item.optString("id");if(!title.isEmpty()&&!key.isEmpty())map.put(title,key);}pick(prompt,query,new ArrayList<>(map.keySet()),true,title->{try{JSONArray next=new JSONArray(path.toString());next.put(map.get(title));List<String> nextLabels=new ArrayList<>(labels);if(res.optBoolean("inLabel",true))nextLabels.add(title);serverAddress(next,nextLabels);}catch(Exception ignored){};});},()->serverAddress(path,labels));}
