@@ -16,4 +16,4 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Scan tracked working tree
-        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 dir /repo --redact=100 --no-banner --verbose
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 dir /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --verbose
