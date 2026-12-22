@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187']
   workflow_dispatch:
 permissions:
   contents: read
@@ -87,17 +87,39 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md server/update.sh /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.6.4-186-NOT-FOR-IOS-VPS
+          name: Lampo-Server-1.6.4-187-NOT-FOR-IOS-VPS
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Android unit tests and coverage
-        run: gradle --no-daemon :app:testDebugUnitTest :app:createDebugUnitTestCoverageReport
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            if [ "$attempt" -eq 1 ]; then export LAMPO_CENTRAL_MIRROR=1; else export LAMPO_CENTRAL_MIRROR=0; fi
+            if gradle --no-daemon :app:testDebugUnitTest :app:createDebugUnitTestCoverageReport; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep $((attempt * 20))
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Lampo-unit-test-reports
           path: |
             app/build/reports/tests/
             app/build/reports/coverage/
+          if-no-files-found: error
+      - name: Generate release runtime SBOM
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            if [ "$attempt" -eq 1 ]; then export LAMPO_CENTRAL_MIRROR=1; else export LAMPO_CENTRAL_MIRROR=0; fi
+            if gradle --no-daemon :app:releaseDependencySbom; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep $((attempt * 20))
+          done
+          python3 -c 'import json; d=json.load(open("app/build/reports/sbom/release-runtime.cdx.json")); assert d["components"]'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampo-release-runtime-SBOM
+          path: app/build/reports/sbom/release-runtime.cdx.json
           if-no-files-found: error
       - name: Build permanently signed APK
         env:
@@ -120,7 +142,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='186' versionName='1.9.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='187' versionName='1.9.9'"
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
