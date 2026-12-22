@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
  LampoTheme theme;
  private final ExecutorService executor=Executors.newSingleThreadExecutor();
  private final ExecutorService scheduleExecutor=Executors.newSingleThreadExecutor();
- private final Handler handler=new Handler(Looper.getMainLooper());
+ final Handler handler=new Handler(Looper.getMainLooper());
  private final Runnable ticker=new Runnable(){public void run(){if(!isFinishing()&&foreground){applyAddressRules150();if(RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),Reliability.poll(MainActivity.this)))refresh(false,false);if(tab==0){refreshOverview(false);updateLive();}if(plannerRefresh150!=null)plannerRefresh150.run();refreshCommunityCounts();if(SystemClock.elapsedRealtime()-lastLocalStatus>=60000){lastLocalStatus=SystemClock.elapsedRealtime();ScheduleWidget.refresh(MainActivity.this);Alerts.status(MainActivity.this);}if(SystemClock.elapsedRealtime()-lastUsage>=240000){lastUsage=SystemClock.elapsedRealtime();sendUsage();}handler.postDelayed(this,30000);}}};
  SharedPreferences prefs; JSONArray addresses=new JSONArray(); int selected=-1,offset=0; private JSONObject data;
  private String group="",message="",source=""; private boolean busy=false;private boolean showRefreshProgress=false;private long refreshStarted=0;
@@ -704,7 +704,7 @@ public class MainActivity extends Activity {
   if(liveCountdown!=null){ScheduleWindow w=new ScheduleWindow(slots(now.toLocalDate()),slots(now.toLocalDate().plusDays(1)),at);long target=w.target(now);if(target>0){String value=(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-System.currentTimeMillis());if(!value.contentEquals(liveCountdown.getText()))liveCountdown.setText(value);}}
   updatePlanning125();updateMetadata();if(!reportCardKey.isEmpty()&&visibleBlock("community")&&!simpleHome()){updateReportCard(reportCardKey);loadReports(region,group,"read",false);}
  }
- private void refreshHome(){if(tab!=0||outgoing111!=null||isFinishing()||isDestroyed())return;if(root==null)render();else updateLive();}
+ void refreshHome(){if(tab!=0||outgoing111!=null||isFinishing()||isDestroyed())return;if(root==null)render();else updateLive();}
  private int navIndex111(int page){return HomeScreenState.navIndex111(page);}
  private ScrollView newScroll111(){ScrollView v=new PullScroll();v.setFillViewport(true);v.setVerticalScrollBarEnabled(false);v.setBackgroundColor(theme.translucent()?android.graphics.Color.TRANSPARENT:surface(BG));return v;}
  private final Runnable slideWatchdog132=()->{if(outgoing111!=null){clearSlide111();if(foreground&&tab==0)refreshHome();}};
@@ -985,23 +985,23 @@ public class MainActivity extends Activity {
    updateReportCard(key);loadReports(r,g,"read",false);
   });dialog.setOnDismissListener(d->{if(key.equals(reportDetailKey)){reportDetailKey="";reportDetailSummary=null;reportDetailOn=null;reportDetailOff=null;reportDetailClear=null;}});
  }
- private final RenderBatch147 renderBatch147=new RenderBatch147();
- private final Runnable applyCacheEvents147=()->{
+ final RenderBatch147 renderBatch147=new RenderBatch147();
+ final Runnable applyCacheEvents147=()->{
   Set<String> changed=renderBatch147.drain();
   if(!foreground||isDestroyed()||isFinishing()||changed.isEmpty())return;
   if(changed.contains(region))loadCache(region);
   if(RenderBatch147.affectsHome(changed,region,overview()))refreshHome();
   if(this.plannerRefresh150!=null)this.plannerRefresh150.run();
  };
- private final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
+ final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
   if(foreground&&renderBatch147.add(i.getStringExtra("region")))handler.postDelayed(applyCacheEvents147,80);
  }};
- private android.net.ConnectivityManager.NetworkCallback networkCallback;
- private boolean watchingNetwork=false,offlineSeen=false;private long lastReconnect=0;
- private final Runnable networkRefresh=()->{if(!isDestroyed()&&!isFinishing()&&watchingNetwork&&Reliability.validatedInternet127(this)){long now=SystemClock.elapsedRealtime();if(now-lastReconnect<30000&&lastReconnect>0){handler.postDelayed(networkRefreshSafe(),30000-(now-lastReconnect));return;}lastReconnect=now;lastAttempt=0;offlineSeen=false;refreshHome();refresh(false,false);Alerts.configure(this,true);Alerts.status(this);}};
+ android.net.ConnectivityManager.NetworkCallback networkCallback;
+ boolean watchingNetwork=false,offlineSeen=false;private long lastReconnect=0;
+ final Runnable networkRefresh=()->{if(!isDestroyed()&&!isFinishing()&&watchingNetwork&&Reliability.validatedInternet127(this)){long now=SystemClock.elapsedRealtime();if(now-lastReconnect<30000&&lastReconnect>0){handler.postDelayed(networkRefreshSafe(),30000-(now-lastReconnect));return;}lastReconnect=now;lastAttempt=0;offlineSeen=false;refreshHome();refresh(false,false);Alerts.configure(this,true);Alerts.status(this);}};
  private Runnable networkRefreshSafe(){return networkRefresh;}
- private void watchNetwork(){if(watchingNetwork)return;try{if(Build.VERSION.SDK_INT>=33)registerReceiver(cacheEvents,new IntentFilter(Reliability.ACTION),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(cacheEvents,new IntentFilter(Reliability.ACTION));watchingNetwork=true;offlineSeen=!Reliability.validatedInternet127(this);android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);if(cm!=null){networkCallback=new android.net.ConnectivityManager.NetworkCallback(){@Override public void onLost(android.net.Network n){handler.post(()->{if(watchingNetwork){offlineSeen=!Reliability.validatedInternet127(MainActivity.this);refreshHome();Alerts.status(MainActivity.this);}});}@Override public void onAvailable(android.net.Network n){handler.post(()->{if(watchingNetwork&&offlineSeen){handler.removeCallbacks(networkRefresh);handler.postDelayed(networkRefresh,2500);}});}@Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities caps){handler.post(()->{if(!watchingNetwork)return;boolean nowOffline=!Reliability.validatedInternet127(MainActivity.this);if(nowOffline!=offlineSeen){offlineSeen=nowOffline;refreshHome();Alerts.status(MainActivity.this);if(!nowOffline){handler.removeCallbacks(networkRefresh);handler.postDelayed(networkRefresh,2500);}}});}};cm.registerDefaultNetworkCallback(networkCallback);}}catch(Exception ignored){}}
- private void stopNetwork(){handler.removeCallbacks(networkRefresh);handler.removeCallbacks(applyCacheEvents147);renderBatch147.clear();if(watchingNetwork){try{unregisterReceiver(cacheEvents);}catch(Exception ignored){}watchingNetwork=false;}if(networkCallback!=null){try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}}
+ private void watchNetwork(){new NetworkLifecycle(this).watchNetwork();}
+ private void stopNetwork(){new NetworkLifecycle(this).stopNetwork();}
  private void refresh(boolean manual,boolean direct){
   if(group.isEmpty()||busy||!RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),manual?15000:Reliability.poll(this)))return;
   if(overview())refreshOverview(manual);
