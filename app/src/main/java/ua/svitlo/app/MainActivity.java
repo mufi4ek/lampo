@@ -565,7 +565,7 @@ public class MainActivity extends Activity {
   String address=shortAddress(a),g=a.optString("group").replace("GPV","");
   return address.isEmpty()?"Підчерга "+g:address+" · "+g;
  }
- List<Integer> placeOrder(){List<Integer> order=new ArrayList<>();for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&a.optBoolean("pinned",false))order.add(i);}for(int i=0;i<addresses.length();i++){JSONObject a=addresses.optJSONObject(i);if(a!=null&&!a.optBoolean("pinned",false))order.add(i);}return order;}
+ List<Integer> placeOrder(){return PlacesState.placeOrder(addresses);}
  private void placeCarousel(){
   LinearLayout heading=row();weighted(heading,text("Мої адреси",15,TEXT,true),0);
   TextView manage=text("Усі ›",13,AMBER,true);manage.setPadding(dp(12),dp(5),0,dp(5));manage.setOnClickListener(v->manageAddresses());heading.addView(manage,new LinearLayout.LayoutParams(-2,-2));add(root,heading,6);
