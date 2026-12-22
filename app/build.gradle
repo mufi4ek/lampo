@@ -1,4 +1,4 @@
-plugins { id 'com.android.application'; id 'com.google.gms.google-services' }
+plugins { id 'jacoco'; id 'com.android.application'; id 'com.google.gms.google-services' }
 android {
  def signingFile = System.getenv('LAMPO_KEYSTORE_PATH')
  signingConfigs {
@@ -12,13 +12,14 @@ android {
   }
  }
  buildTypes {
+  debug { enableUnitTestCoverage true }
   release {
    if (signingFile) signingConfig signingConfigs.release
   }
  }
  namespace 'ua.svitlo.app'
  compileSdk 35
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 181; versionName '1.9.3' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 182; versionName '1.9.4' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -26,3 +27,6 @@ dependencies { implementation 'androidx.core:core:1.15.0'; implementation platfo
 
 android.sourceSets.test.java.srcDir '../tests'
 dependencies { testImplementation 'junit:junit:4.13.2' }
+
+android.testOptions.unitTests.includeAndroidResources = true
+dependencies { testImplementation 'org.robolectric:robolectric:4.14.1' }
