@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,10 +19,10 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Run schedule and server tests
         run: |
           javac -d /tmp/lampo-tests app/src/main/java/ua/svitlo/app/Schedule.java app/src/main/java/ua/svitlo/app/ScheduleWindow.java app/src/main/java/ua/svitlo/app/ReminderRules.java tests/ScheduleTest.java tests/ScheduleWindowTest.java tests/ReminderRulesTest.java app/src/main/java/ua/svitlo/app/RegionCatalog.java tests/RegionCatalogTest.java app/src/main/java/ua/svitlo/app/AddressPreview.java tests/AddressPreviewTest.java app/src/main/java/ua/svitlo/app/WidgetIntervals.java app/src/main/java/ua/svitlo/app/PowerPlanner.java app/src/main/java/ua/svitlo/app/WidgetLayoutBudget.java tests/WidgetPlannerTest.java app/src/main/java/ua/svitlo/app/AddressSearch.java tests/AddressSearchTest.java app/src/main/java/ua/svitlo/app/EnergyEstimate150.java tests/EnergyEstimate150Test.java app/src/main/java/ua/svitlo/app/ScheduleChanges150.java tests/ScheduleChanges150Test.java app/src/main/java/ua/svitlo/app/LocationMatch150.java tests/LocationMatch150Test.java app/src/main/java/ua/svitlo/app/AddressRules150.java tests/AddressRules150Test.java app/src/main/java/ua/svitlo/app/WeatherCadence121.java tests/WeatherCadence121Test.java app/src/main/java/ua/svitlo/app/RefreshPolicy132.java tests/RefreshPolicy132Test.java app/src/main/java/ua/svitlo/app/Autonomy133.java tests/Autonomy133Test.java app/src/main/java/ua/svitlo/app/ResponseLimits.java app/src/main/java/ua/svitlo/app/UpdatePolicy.java tests/Transport136Test.java tests/Planner140Test.java app/src/main/java/ua/svitlo/app/ScheduleRevision143.java tests/ScheduleRevision143Test.java app/src/main/java/ua/svitlo/app/ScheduleStatistics145.java tests/ScheduleStatistics145Test.java app/src/main/java/ua/svitlo/app/FetchMemo146.java tests/FetchMemo146Test.java app/src/main/java/ua/svitlo/app/RenderBatch147.java tests/RenderBatch147Test.java app/src/main/java/ua/svitlo/app/AutoAddress148.java tests/AutoAddress148Test.java app/src/main/java/ua/svitlo/app/ParsedMemo151.java app/src/main/java/ua/svitlo/app/SlotMemo151.java tests/UiMemo151Test.java app/src/main/java/ua/svitlo/app/DiffMemo159.java tests/DiffMemo159Test.java app/src/main/java/ua/svitlo/app/OperatorNotice155.java tests/OperatorNotice155Test.java app/src/main/java/ua/svitlo/app/DailySchedule167.java tests/DailySchedule167Test.java app/src/main/java/ua/svitlo/app/StreetAliases169.java tests/StreetAliases169Test.java app/src/main/java/ua/svitlo/app/AddressHints172.java tests/AddressHints172Test.java app/src/main/java/ua/svitlo/app/AddressCatalog173.java tests/AddressCatalog173Test.java app/src/main/java/ua/svitlo/app/RemoteCatalog174.java tests/RemoteCatalog174Test.java
@@ -87,7 +87,7 @@ jobs:
           cp server/*.py server/requirements.txt server/DEPLOY.md server/update.sh /tmp/lampo-server/
       - uses: actions/upload-artifact@v4
         with:
-          name: Lampo-Server-1.6.4-187-NOT-FOR-IOS-VPS
+          name: Lampo-Server-1.6.4-188-NOT-FOR-IOS-VPS
           path: /tmp/lampo-server/
           if-no-files-found: error
       - name: Android unit tests and coverage
@@ -139,10 +139,14 @@ jobs:
             test "$attempt" -lt 3 || exit 1
             sleep $((attempt * 20))
           done
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='187' versionName='1.9.9'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='188' versionName='1.9.10'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+          test -s app/build/outputs/mapping/release/mapping.txt
+          unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E 'BUNDLE-METADATA/.*(proguard.map|debugsymbols)' || true
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -157,3 +161,13 @@ jobs:
           name: Lampo-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampo-R8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampo-native-symbols
+          path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: warn
