@@ -2,6 +2,8 @@
 from collections import OrderedDict
 from copy import deepcopy
 import hashlib
+import io
+import re
 import json
 import os
 from pathlib import Path
@@ -35,7 +37,10 @@ class RegionalCache:
     """Single event-loop owner. Stat on each access; never serve deleted data.
     The weight budget is approximate, not an RSS guarantee.
     """
-    def __init__(self, root, max_entries=64, max_weight=16*1024*1024):
+    def __init__(self, root, max_entries=64, max_weight=16*1024*1024, max_file_bytes=8*1024*1024):
+        if max_file_bytes <= 0:
+            raise ValueError("max_file_bytes must be positive")
+        self.max_file_bytes = max_file_bytes
         self.root = Path(root)
         self.max_entries = max_entries
         self.max_weight = max_weight
@@ -48,6 +53,8 @@ class RegionalCache:
             self.weight -= old.weight
 
     def _entry(self, region):
+        if not isinstance(region, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", region):
+            return None
         path = self.root / (region + ".json")
         try:
             stamp = signature(path.stat())
@@ -56,10 +63,17 @@ class RegionalCache:
                 self.entries.move_to_end(region)
                 return hit
             self.invalidate(region)
-            with path.open(encoding="utf-8") as stream:
+            if stamp[2] > self.max_file_bytes:
+                return None
+            with path.open("rb") as stream:
                 before = signature(os.fstat(stream.fileno()))
-                data = json.load(stream)
+                if before[2] > self.max_file_bytes:
+                    return None
+                raw = stream.read(self.max_file_bytes + 1)
+                if len(raw) > self.max_file_bytes:
+                    return None
                 after = signature(os.fstat(stream.fileno()))
+            data = json.load(io.StringIO(raw.decode("utf-8")))
             if before != after or after != signature(path.stat()):
                 return None
             if not (isinstance(data, dict) and isinstance(data.get("fact"), dict)
