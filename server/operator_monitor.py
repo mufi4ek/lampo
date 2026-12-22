@@ -101,7 +101,21 @@ class Monitor:
             value=row(region,REGION,name,interval,enabled)
             value.update({"region":region,"pollSeconds":interval,"sources":[row(region,k,n,interval,enabled) for k,n in sources]})
             rows.append(value)
-        return {"generatedAt":now,"persistent":self.persistent,"operators":rows}
+        summary = {"healthy": 0, "degraded": 0, "unavailable": 0, "pending": 0, "disabled": 0}
+        for value in rows:
+            status = value["status"]
+            if status == "disabled":
+                health = "disabled"
+            elif status == "ok":
+                health = "degraded" if any(source["status"] in ("error", "stale", "stalled", "interrupted") for source in value["sources"]) else "healthy"
+            elif status in ("never", "running"):
+                health = "pending"
+            else:
+                health = "unavailable"
+            value["health"] = health
+            value["lastSuccessAgeSeconds"] = max(0, now-value["lastSuccess"]) if value["lastSuccess"] else None
+            summary[health] += 1
+        return {"generatedAt":now,"persistent":self.persistent,"operators":rows,"summary":summary}
     def close(self):self.db.close()
 
 def configuration(ops,feeds,address_type,poll):

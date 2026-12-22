@@ -51,4 +51,18 @@ class OperatorMonitorTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows],["disabled","never"])
         m.close()
 
+    def test_health_summary_and_age(self):
+        m=Monitor(":memory:")
+        self.addCleanup(m.close)
+        config=[("a","A",True,300,[("mirror","Mirror")]),("b","B",True,300,[]),("c","C",False,300,[])]
+        m.finish("a",REGION,True,now=100)
+        m.finish("a","mirror",False,"timeout",now=101)
+        result=m.snapshot(config,120)
+        self.assertEqual(result["summary"],{"healthy":0,"degraded":1,"unavailable":0,"pending":1,"disabled":1})
+        self.assertEqual(result["operators"][0]["lastSuccessAgeSeconds"],20)
+        self.assertIsNone(result["operators"][1]["lastSuccessAgeSeconds"])
+        m.finish("a","mirror",True,now=121)
+        self.assertEqual(m.snapshot(config,122)["summary"]["healthy"],1)
+        self.assertEqual(m.snapshot(config,2000)["summary"]["unavailable"],1)
+
 if __name__=="__main__":unittest.main()
