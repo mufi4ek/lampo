@@ -73,3 +73,21 @@ class RegionalCacheTests(unittest.TestCase):
         self.assertEqual(tiny.read("a"), self.sample)
         self.assertEqual(len(tiny.entries), 0)
         self.assertEqual(tiny.weight, 0)
+
+    def test_oversize_rejected_and_recovery(self):
+        cache = RegionalCache(self.root, max_file_bytes=512)
+        self.write()
+        self.assertIsNotNone(cache.read("a"))
+        (self.root / "a.json").write_bytes(b"x" * 513)
+        self.assertIsNone(cache.read("a"))
+        self.assertNotIn("a", cache.entries)
+        self.write()
+        self.assertEqual(cache.read("a"), self.sample)
+
+    def test_invalid_region_rejected(self):
+        for region in ("../a", "/tmp/a", "a/b", "", None):
+            self.assertIsNone(self.cache.read(region))
+
+    def test_invalid_utf8_rejected(self):
+        (self.root / "a.json").write_bytes(b"\xff")
+        self.assertIsNone(self.cache.read("a"))
