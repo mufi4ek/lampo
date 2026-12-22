@@ -12,7 +12,7 @@ import java.time.*; import java.time.format.DateTimeFormatter; import java.util.
 public class MainActivity extends Activity {
  private static final String LAMPO_API="https://api.lampo.pp.ua";
  private static final String SITE="https://www.dtek-krem.com.ua/ua/shutdowns";
- private String region="kyiv-region",lookupRegion="kyiv-region",streetRegion="";
+ private String region="kyiv-region",streetRegion=""; String lookupRegion="kyiv-region";
  void regionPicker(java.util.function.Consumer<String> done){List<String> names=RegionCatalog.pickerNames();pick("Область","Обери область та оператора",names,true,name->done.accept(REGION_IDS[Arrays.asList(REGION_NAMES).indexOf(name)]));}
  private void loadCache(String id){AddressSchedules.Snapshot s=AddressSchedules.read(this,id);data=s.data;fetched=s.checked;source=data==null?"":data.optString("source",prefs.getString("source_"+id,""));}
  private void storeCache(String id,JSONObject j,String origin,long at){AddressSchedules.Snapshot best=AddressSchedules.read(this,id);if(!RefreshPolicy132.prefer(Alerts.publication(j),at,Alerts.publication(best.data),best.checked)){if(region.equals(id))loadCache(id);return;}prefs.edit().putString("data_"+id,j.toString()).putString("source_"+id,origin).putLong("fetched_"+id,at).apply();if(region.equals(id)){data=j;source=origin;fetched=at;}}
