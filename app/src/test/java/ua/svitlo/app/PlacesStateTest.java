@@ -6,7 +6,7 @@ import org.robolectric.RobolectricTestRunner;
 import java.util.Arrays;
 import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
-@org.robolectric.annotation.Config(sdk = 34)
+@org.robolectric.annotation.Config(sdk = 34, application = android.app.Application.class, manifest = org.robolectric.annotation.Config.NONE)
 public class PlacesStateTest {
  @Test public void pinnedFirstAndStableOrder() throws Exception {
   JSONArray a=new JSONArray();
