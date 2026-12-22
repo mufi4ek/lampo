@@ -19,7 +19,7 @@ android {
  }
  namespace 'ua.svitlo.app'
  compileSdk 35
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 186; versionName '1.9.8' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 35; versionCode 187; versionName '1.9.9' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -30,3 +30,17 @@ dependencies { testImplementation 'junit:junit:4.13.2' }
 
 android.testOptions.unitTests.includeAndroidResources = true
 dependencies { testImplementation 'org.robolectric:robolectric:4.14.1' }
+
+tasks.register('releaseDependencySbom') {
+ doLast {
+  def components = configurations.releaseRuntimeClasspath.incoming.resolutionResult.allComponents
+   .collect { it.id }
+   .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+   .collect { [type:'library', group:it.group, name:it.module, version:it.version] }
+   .unique()
+   .sort { a,b -> (a.group+':'+a.name+':'+a.version) <=> (b.group+':'+b.name+':'+b.version) }
+  def output = layout.buildDirectory.file('reports/sbom/release-runtime.cdx.json').get().asFile
+  output.parentFile.mkdirs()
+  output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([bomFormat:'CycloneDX',specVersion:'1.5',version:1,metadata:[component:[type:'application',name:'ua.lampa.app',version:'1.9.9']],components:components]))
+ }
+}
