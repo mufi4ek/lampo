@@ -89,46 +89,8 @@ public class MainActivity extends Activity {
   fixed(v,new Glyph(this,theme,glyph,primary?AMBER:DIM),32,32,0);LinearLayout labels=column();add(labels,text(title,16,TEXT,true),0);add(labels,text(hint,12,DIM,false),3);weighted(v,labels,12);v.setOnClickListener(w->click.run());return v;
  }
  void addLocation(){new AddressFlow(this).show();}
- private EditText addressField(LinearLayout l,String label,String value){
-  add(l,text(label,13,DIM,true),10);EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(fg(TEXT));e.setHintTextColor(DIM);e.setHint(label);e.setText(value);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(shape(0xff303137,12));add(l,e,5);return e;
- }
- void addressForm(String id,String city,String street,String house){
-  final Dialog[] d=new Dialog[1];d[0]=sheet("Перевір адресу","Область, населений пункт, вулиця і будинок",l->{
-   final EditText[] fields160=new EditText[3];
-   add(l,placeOption("pin",regionName(id),"Змінити область або оператора",false,()->{String cv=fields160[0].getText().toString(),sv=fields160[1].getText().toString(),hv=fields160[2].getText().toString();d[0].dismiss();regionPicker(next->addressForm(next,cv,sv,hv));}),10);
-   EditText c=addressField(l,"Населений пункт",city),st=addressField(l,"Вулиця",street),h=addressField(l,"Номер будинку",house);fields160[0]=c;fields160[1]=st;fields160[2]=h;
-   if("kyiv-region".equals(id))add(l,sheetButton("Стара або інша назва вулиці",false,()->{
-    List<String> variants=StreetAliases169.alternatives(id,c.getText().toString(),st.getText().toString());
-    if(variants.isEmpty()){new AlertDialog.Builder(this).setTitle("Іншу назву не знайдено").setMessage("Пілотний перелік охоплює лише окремі перейменування Білої Церкви. Введи повну назву або перевір джерело.").setNegativeButton("Назад",null).setPositiveButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();return;}
-    String[] names=variants.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Варіанти з переліку 2022 року").setItems(names,(x,y)->st.setText(names[y])).setNegativeButton("Скасувати",null).setNeutralButton("Джерело",(x,y)->openLink(StreetAliases169.SOURCE)).show();
-   }),8);
-   if("kyiv-region".equals(id))add(l,sheetButton("Переглянути архівні підказки (Beta)",false,()->{
-    String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();
-    RemoteCatalog174 remote=readCatalog174();
-    List<AddressCatalog173.Observation> hints=remote==null?AddressCatalog173.find(id,cv,sv,hv):remote.find(id,cv,sv,hv);
-    if(hints.isEmpty()){new AlertDialog.Builder(this).setTitle("Немає підказки").setMessage("Відсутність запису у довіднику не означає відсутність графіка.").setPositiveButton("Добре",null).show();return;}
-    sheet("Архівна підказка (Beta)",cv+", "+sv+", "+hv,body->{
-     add(body,text("Архівні дані стороннього сервісу, не підтвердження ДТЕК. Дати сторінок, не дати перевірки підчерги оператором.",13,DIM,false),6);
-     for(AddressCatalog173.Observation o:hints){add(body,text(o.date+" · "+o.groups,16,AMBER,true),8);add(body,sheetButton("Джерело: Без Світла ↗",false,()->openLink(o.source)),4);}
-     if(AddressCatalog173.ambiguous(hints))add(body,text("Дані відрізняються або вказано кілька підчерг. Перевір свою підчергу.",13,AMBER,true),6);
-     add(body,sheetButton("Перевірити в ДТЕК ↗",true,()->openLink(AddressHints172.OPERATOR)),8);
-    });
-   }),8);
-   if("kyiv-region".equals(id)){
-    RemoteCatalog174 saved=readCatalog174();TextView info174=text(saved==null?"Вбудований довідник · 32 адреси":"Збережений довідник · ревізія "+saved.revision,12,DIM,false);add(l,info174,4);
-    add(l,sheetButton("Оновити довідник",false,()->{
-     loadAddress("Оновлення довідника",()->{try{String raw=download(RemoteCatalog174.URL,RemoteCatalog174.LIMIT);RemoteCatalog174.parse(raw);return new JSONObject().put("catalog",raw);}catch(Exception e){return new JSONObject();}},res->{
-      if(!d[0].isShowing())return;
-      try{RemoteCatalog174 next=RemoteCatalog174.accept(readCatalog174(),res.getString("catalog"));if(!getSharedPreferences("address_catalog174",MODE_PRIVATE).edit().putString("snapshot",next.raw).commit())throw new IOException();info174.setText("Збережений довідник · ревізія "+next.revision);Toast.makeText(this,"Довідник оновлено",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не вдалося оновити. Попередній довідник збережено.",Toast.LENGTH_LONG).show();}
-     },()->{});
-    }),6);
-   }
-   add(l,text("Наявність області не гарантує доступність адресного довідника. Підчергу підтверджує оператор; збіг назви вулиці не є підтвердженням.",12,DIM,false),6);
-   add(l,sheetButton("Знайти підчергу",true,()->{String cv=c.getText().toString().trim(),sv=st.getText().toString().trim(),hv=h.getText().toString().trim();if(cv.isEmpty()){c.setError("Вкажи населений пункт");return;}if(sv.isEmpty()){st.setError("Вкажи вулицю");return;}if(hv.isEmpty()){h.setError("Вкажи номер будинку");return;}d[0].dismiss();resolveEnteredAddress(id,cv,sv,hv);}),14);
-   add(l,text("Адресу буде передано джерелу графіків лише після натискання кнопки пошуку.",12,DIM,false),8);
-   if("kyiv-region".equals(id))add(l,sheetButton("Перевірити адресу на сайті ДТЕК ↗",false,()->openLink("https://www.dtek-krem.com.ua/ua/shutdowns")),8);
-  });
- }
+ void addressForm(String id,String city,String street,String house){new AddressFlow(this).addressForm(id,city,street,house);}
+
  private boolean catalogRefresh178Busy=false;
  private void refreshCatalog178(){
   if(catalogRefresh178Busy||!Reliability.validatedInternet127(this))return;
@@ -143,8 +105,8 @@ public class MainActivity extends Activity {
    cp.edit().putString("snapshot",next.raw).putLong("lastSuccess178",System.currentTimeMillis()).commit();
   }catch(Exception ignored){}finally{runOnUiThread(()->catalogRefresh178Busy=false);}});
  }
- private RemoteCatalog174 readCatalog174(){try{return RemoteCatalog174.parse(getSharedPreferences("address_catalog174",MODE_PRIVATE).getString("snapshot",null));}catch(Exception e){return null;}}
- private void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
+ RemoteCatalog174 readCatalog174(){try{return RemoteCatalog174.parse(getSharedPreferences("address_catalog174",MODE_PRIVATE).getString("snapshot",null));}catch(Exception e){return null;}}
+ void resolveEnteredAddress(String id,String city,String street,String house){resolveEnteredAddress117(id,city,street,house,"");}
  private void resolveEnteredAddress117(String id,String city,String street,String house,String district){
   lookupRegion=id;pendingLookupPath=null;
   loadAddress("Пошук підчерги",()->{try{return new JSONObject(HttpTransport.resolveAddress(this,new JSONObject().put("region",id).put("city",city).put("street",street).put("house",house).put("district",district).toString()));}catch(Exception e){return new JSONObject().put("error","Довідник оператора не відповідає. Можна обрати підчергу вручну або перевірити дані спільноти.");}},res->{
@@ -636,7 +598,7 @@ public class MainActivity extends Activity {
  }
  private void lookupError(String detail,Runnable retry){final Dialog[] d=new Dialog[1];d[0]=sheet("Не вдалося знайти адресу",detail,l->{add(l,sheetButton("Спробувати ще раз",true,()->{d[0].dismiss();retry.run();}),14);add(l,sheetButton("Перевірити на сайті ДТЕК",false,()->openLink(site(lookupRegion))),8);add(l,sheetButton("Обрати підчергу вручну",false,()->{d[0].dismiss();choose();}),8);});}
  private interface Lookup{JSONObject run()throws Exception;}
- private void loadAddress(String title,Lookup task,java.util.function.Consumer<JSONObject> done,Runnable retry){
+ void loadAddress(String title,Lookup task,java.util.function.Consumer<JSONObject> done,Runnable retry){
   Dialog d=sheet(title,"Отримуємо дані з джерела",l->{ProgressBar progress=new ProgressBar(this);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(AMBER));centerAdd(l,progress,38,38,20);add(l,text("Потрібне підключення до інтернету",13,DIM,false),12);});
   addressExecutor.execute(()->{try{JSONObject value=task.run();runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();done.accept(value);}});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&d.isShowing()){d.dismiss();lookupError("Джерело не відповідає або не підтримує цей запит. Перевір інтернет і спробуй ще раз.",retry);}});}});
  }
@@ -1064,7 +1026,7 @@ public class MainActivity extends Activity {
 
   });
  }
- private String download(String endpoint,int max)throws Exception{return HttpTransport.download(this,endpoint,max);}
+ String download(String endpoint,int max)throws Exception{return HttpTransport.download(this,endpoint,max);}
 
  private boolean addressDetail=false,renderedOverview=false;
  private int pendingOnboarding=-1;
