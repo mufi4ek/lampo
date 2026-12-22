@@ -816,7 +816,7 @@ public class MainActivity extends Activity {
  }
  void render(){
   if(prefs==null||isFinishing()||isDestroyed())return;cancelRender147();boolean newShell=pageFrame==null;boolean tabChanged=renderedTab!=tab;boolean addressChanged=renderedAddress!=selected&&tab==0;boolean overviewChanged=!newShell&&!tabChanged&&tab==0&&renderedOverview!=overview();if(overviewChanged&&renderedOverview&&scroll!=null)overviewOffset114=scroll.getScrollY();if(tabChanged&&renderedTab>=0&&scroll!=null)tabOffsets[renderedTab]=scroll.getScrollY();int old=scroll==null?0:overviewChanged?(overview()?overviewOffset114:0):tabChanged?tabOffsets[tab]:addressChanged?0:scroll.getScrollY();if(placesScroll!=null)placesOffset=placesScroll.getScrollX();placesScroll=null;
-  locationLabel150=null;homeSun121=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeParts.clear();reportCardKey="";reportSummary=null;
+  locationLabel150=null;homeSun121=null;sunArc150=null;sunText150=null;liveWindow125=null;liveRemaining125=null;liveCountdown=null;liveIntervalClock=null;livePublication=null;liveVerified=null;liveReload=null;homeScreen.clear();reportCardKey="";reportSummary=null;
   if(newShell)createShell();else if(tabChanged)prepareSlide111(Integer.signum(navIndex111(tab)-navIndex111(renderedTab)));else if(overviewChanged)prepareSlide111(overview()?-1:1);else if(addressChanged&&!overview())prepareSlide111(Integer.signum(selected-renderedAddress));applySolidBackground();if(newShell||tabChanged||!navAppearance.equals(homeMode()+"|"+accent()))updateNav();renderedTab=tab;renderedAddress=selected;
   if(root!=null){android.transition.TransitionManager.endTransitions(root);root.animate().cancel();root.setAlpha(1);root.setTranslationY(0);}scroll.removeAllViews();root=column();int side=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(720))/2);root.setPadding(side,dp(14),side,dp(26));scroll.addView(root,new FrameLayout.LayoutParams(-1,-2));syncSnow();
   boolean animatePage=!newShell&&(tabChanged||addressChanged||overviewChanged);renderedOverview=overview();
@@ -895,15 +895,15 @@ public class MainActivity extends Activity {
  void settingsRow8(LinearLayout group,String name,Runnable run){if(group.getChildCount()>0){View line=new View(this);line.setBackgroundColor(surface(0xff34363b));group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}LinearLayout r=row();r.setMinimumHeight(dp(48));r.setPadding(dp(5),dp(10),dp(5),dp(10));weighted(r,text(name,14,TEXT,false),0);fixed(r,text("›",20,DIM,false),18,30,8);r.setOnClickListener(v->run.run());r.setContentDescription(name);add(group,r,0);}
  private void settingsPage(){new SettingsScreen(this).show();}
 
- private final String[] HOME_DEFAULT={"community","today","planner125","sun150","stats150","others150","source"};
- private final Map<String,List<View>> homeParts=new LinkedHashMap<>();
+ private final String[] HOME_DEFAULT=HomeScreen.HOME_DEFAULT;
+ private final HomeScreen homeScreen=new HomeScreen();
  private String homeMode(){return HomeScreenState.homeMode(prefs);}
  boolean simpleHome(){return HomeScreenState.simpleHome(prefs);}
  private String blockLabel(String id){return HomeScreenState.blockLabel(id);}
- private List<String> blockOrder(){ArrayList<String> order=new ArrayList<>();for(String k:prefs.getString("homeOrder",String.join(",",HOME_DEFAULT)).split(","))if(Arrays.asList(HOME_DEFAULT).contains(k)&&!order.contains(k))order.add(k);for(String k:HOME_DEFAULT)if(!order.contains(k))order.add(k);return order;}
+ private List<String> blockOrder(){return HomeScreen.blockOrder(prefs);}
  private boolean visibleBlock(String id){return HomeScreenState.visibleBlock(prefs,id);}
- private void captureBlock(String id,int start){ArrayList<View> parts=new ArrayList<>();while(root.getChildCount()>start){View v=root.getChildAt(start);root.removeViewAt(start);parts.add(v);}homeParts.put(id,parts);}
- private void applyHomeBlocks(){for(String id:blockOrder()){if(!visibleBlock(id)||(simpleHome()&&(id.equals("community")||id.equals("intervals"))))continue;List<View> views=homeParts.get(id);if(views==null)continue;for(View v:views){ViewGroup.LayoutParams p=v.getLayoutParams();if(p==null)add(root,v,10);else root.addView(v,p);}}}
+ private void captureBlock(String id,int start){homeScreen.captureBlock(root,id,start);}
+ private void applyHomeBlocks(){homeScreen.applyHomeBlocks(this,root,prefs);}
  void homeSettings(){
   sheet("Вигляд головного екрана","Статус, графік на сьогодні та критичні попередження завжди доступні.",l->{
    String[] names={"Компактний","Детальний","Спрощений"},modes={"compact","detail","simple"},descriptions={"Головне та короткий графік","Усі інтервали сьогодні","Великі елементи, менше дій"};
