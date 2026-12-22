@@ -22,7 +22,7 @@ android {
  }
  namespace 'ua.svitlo.app'
  compileSdk 36
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 188; versionName '1.9.10' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 189; versionName '1.9.11' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -44,6 +44,9 @@ tasks.register('releaseDependencySbom') {
    .sort { a,b -> (a.group+':'+a.name+':'+a.version) <=> (b.group+':'+b.name+':'+b.version) }
   def output = layout.buildDirectory.file('reports/sbom/release-runtime.cdx.json').get().asFile
   output.parentFile.mkdirs()
-  output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([bomFormat:'CycloneDX',specVersion:'1.5',version:1,metadata:[component:[type:'application',name:'ua.lampa.app',version:'1.9.10']],components:components]))
+  output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([bomFormat:'CycloneDX',specVersion:'1.5',version:1,metadata:[component:[type:'application',name:'ua.lampa.app',version:'1.9.11']],components:components]))
  }
 }
+
+android.sourceSets.main.java.exclude '**/Updates.java'
+android.sourceSets.main.java.srcDir 'src/channel/java'
