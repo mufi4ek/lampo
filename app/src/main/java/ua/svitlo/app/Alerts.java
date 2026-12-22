@@ -70,11 +70,9 @@ final class Alerts {
   String name=p.optString("name","").trim();if(name.isEmpty())name="Адреса";String title=name+" · "+group.replace("GPV","");
   String body,detail;long target=0,nextRefresh=Long.MAX_VALUE;
   if(fresh){
-   String state=w.state==Schedule.ON?"Світло є":w.state==Schedule.OFF?"Світла немає":w.state==Schedule.MAYBE?"Можливе відключення":"Немає даних";
    target=w.target(now);
-   body=target>clock?"До "+Instant.ofEpochMilli(target).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))+(Instant.ofEpochMilli(target).atZone(Schedule.ZONE).toLocalDate().isAfter(now.toLocalDate())?" завтра":"")+" · "+state:"За графіком · "+state;
+   body=StatusText183.format(w.state,target,now);
    detail=body;
-   if(target>0)detail+="\n"+(w.state==Schedule.ON?"До вимкнення: ":"До увімкнення: ")+ScheduleWindow.duration(target-clock);
    detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":(w.next==Schedule.ON?"Далі світло є":w.next==Schedule.OFF?"Далі без світла":"Далі можливе відключення")+" · "+ScheduleWindow.range(w.end,w.nextEnd));
    detail+="\nЗа графіком · "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));
    nextRefresh=Math.min(fetched+Reliability.FRESH+1000,ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000);
@@ -82,7 +80,9 @@ final class Alerts {
   }else if(saved){body=Reliability.suspended(d)?"Збережений план · оператор призупинив графіки":w.statusText()+" !";detail=body+"\n"+(offline?"Немає інтернету. Зміни можуть надійти із затримкою.":"Графік не оновлено. Перевірка у фоні.");nextRefresh=ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000;}else{body="suspended".equals(freshness)?"Планові графіки не діють":"Немає актуального графіка";detail=body+"\nВідкрий застосунок, щоб перевірити оновлення.";if("suspended".equals(freshness))nextRefresh=fetched+Reliability.FRESH+1000;}
   PendingIntent open=PendingIntent.getActivity(c,STATUS_ID,new Intent(c,MainActivity.class).setAction("ua.lampa.app.PINNED_STATUS_OPEN").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification publicNote=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт").setContentText("Відкрий застосунок для перегляду графіка").setVisibility(Notification.VISIBILITY_PUBLIC).build();
-  Notification.Builder notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote);
+  CharSequence statusTitle=body;
+  if(fresh&&ScheduleWindow.definite(w.state)){android.text.SpannableString colored=new android.text.SpannableString(body);colored.setSpan(new android.text.style.ForegroundColorSpan(w.state==Schedule.ON?0xff16803c:0xffc62828),0,colored.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);statusTitle=colored;}
+  Notification.Builder notification=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle(statusTitle).setContentText(title+(fresh?" · За графіком":"")).setStyle(new Notification.BigTextStyle().bigText(title+"\n"+detail)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote);
   if(target>clock){notification.setWhen(target).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);}else notification.setShowWhen(false);
   n.notify(STATUS_ID,notification.build());return nextRefresh>clock?nextRefresh:Long.MAX_VALUE;
  }
