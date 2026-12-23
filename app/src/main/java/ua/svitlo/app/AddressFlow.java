@@ -10,11 +10,13 @@ import org.json.*; import java.net.*; import java.io.*; import java.nio.charset.
 import java.time.*; import java.time.format.DateTimeFormatter; import java.util.*; import java.util.concurrent.*; import java.util.zip.GZIPInputStream;
 final class AddressFlow {
  private final MainActivity host;
- AddressFlow(MainActivity host){this.host=host;}
- void show(){host.recheckIndex=-1;host.pendingLookupPath=null;final Dialog[] d=new Dialog[1];d[0]=host.sheet("Додати адресу","Обери спосіб визначення підчерги",l->{
+ private final Runnable resetLookup;
+ private final java.util.function.Consumer<String> chooseGroup;
+ AddressFlow(MainActivity host,Runnable resetLookup,java.util.function.Consumer<String> chooseGroup){this.host=host;this.resetLookup=resetLookup;this.chooseGroup=chooseGroup;}
+ void show(){resetLookup.run();final Dialog[] d=new Dialog[1];d[0]=host.sheet("Додати адресу","Обери спосіб визначення підчерги",l->{
   host.add(l,host.placeOption("pin","Знайти за геолокацією","Визначити адресу та перевірити її",true,()->{d[0].dismiss();host.askLocation();}),14);
   host.add(l,host.placeOption("home","Ввести адресу вручну","Місто, вулиця та номер будинку",false,()->{d[0].dismiss();host.regionPicker(id->host.addressForm(id,"","",""));}),9);
-  host.add(l,host.placeOption("zap","Обрати підчергу вручну","Якщо вже знаєш свою підчергу",false,()->{d[0].dismiss();host.regionPicker(id->{host.lookupRegion=id;host.choose();});}),9);
+  host.add(l,host.placeOption("zap","Обрати підчергу вручну","Якщо вже знаєш свою підчергу",false,()->{d[0].dismiss();host.regionPicker(chooseGroup);}),9);
  });}
  private EditText addressField(LinearLayout l,String label,String value){
   host.add(l,host.text(label,13,DIM,true),10);EditText e=new EditText(host);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(host.fg(TEXT));e.setHintTextColor(DIM);e.setHint(label);e.setText(value);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});e.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));e.setBackground(host.shape(0xff303137,12));host.add(l,e,5);return e;
