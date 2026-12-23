@@ -831,7 +831,7 @@ public class MainActivity extends Activity {
  private List<String> blockOrder(){return HomeScreen.blockOrder(prefs);}
  boolean visibleBlock(String id){return HomeScreenState.visibleBlock(prefs,id);}
  void captureBlock(String id,int start){homeScreen.captureBlock(root,id,start);}
- void applyHomeBlocks(){homeScreen.applyHomeBlocks(this,root,prefs);}
+ void applyHomeBlocks(){homeScreen.applyHomeBlocks(root,prefs,v->add(root,v,10));}
  void homeSettings(){
   sheet("Вигляд головного екрана","Статус, графік на сьогодні та критичні попередження завжди доступні.",l->{
    String[] names={"Компактний","Детальний","Спрощений"},modes={"compact","detail","simple"},descriptions={"Головне та короткий графік","Усі інтервали сьогодні","Великі елементи, менше дій"};
