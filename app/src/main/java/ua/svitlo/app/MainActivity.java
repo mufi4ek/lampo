@@ -821,7 +821,7 @@ public class MainActivity extends Activity {
  boolean advancedSettings8;
  LinearLayout groupSettings8(String title){add(root,text(title,11,DIM,true),15);LinearLayout card=panel();card.setPadding(dp(12),dp(2),dp(12),dp(2));add(root,card,6);return card;}
  void settingsRow8(LinearLayout group,String name,Runnable run){if(group.getChildCount()>0){View line=new View(this);line.setBackgroundColor(surface(0xff34363b));group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}LinearLayout r=row();r.setMinimumHeight(dp(48));r.setPadding(dp(5),dp(10),dp(5),dp(10));weighted(r,text(name,14,TEXT,false),0);fixed(r,text("›",20,DIM,false),18,30,8);r.setOnClickListener(v->run.run());r.setContentDescription(name);add(group,r,0);}
- private void settingsPage(){new SettingsScreen(this).show();}
+ private void settingsPage(){new SettingsScreen(this,root,prefs,advancedSettings8,()->{tab=1;render();},()->{advancedSettings8=!advancedSettings8;render();}).show();}
 
  private final String[] HOME_DEFAULT=HomeScreen.HOME_DEFAULT;
  private final HomeScreen homeScreen=new HomeScreen();
