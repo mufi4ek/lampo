@@ -9,10 +9,12 @@ Base: dev/play-189. Draft PR #38. No main merge or VPS deployment.
 - [x] Extract address ordering as pure Java; cover with JUnit.
 - [x] Enable Android CI on refactor branch.
 - [x] Extract detail home rendering into DetailHomeScreen.
-- [ ] Finish state ownership and reduce direct host dependencies.
-- [ ] Finish lifecycle and network ownership; reduce host coupling.
-- [ ] Verify all Gradle tests and coverage after latest changes.
-- [ ] Verify SBOM, signed APK/AAB, manifest and checksums.
+- [x] Extract schedule panel and render navigation state, with JUnit tests.
+- [ ] Reduce remaining screen-to-activity dependencies.
+- [x] Move connectivity state, callbacks and reconnect timer into persistent NetworkLifecycle.
+- [x] Verify Gradle tests and coverage at build 280 baseline.
+- [x] Build 280 produced APK, AAB, SBOM, R8 mapping and unit-test reports.
+- [ ] Recheck final revision and device behavior.
 - [ ] Review PR and real-device regression checklist before merge.
 
 ## Verification
@@ -20,3 +22,5 @@ Build 263 compiled Android sources but failed two PlacesState tests due to Robol
 
 ## Next releases
 1.9.12: redundant data sources and Telegram monitoring. 1.9.13: optimization. 1.9.14: extended tests. 1.9.15: security and Google Play. 2.0.0 RC1 integration, RC2 regression, stable release.
+
+Build 280 (9069ea6) passed all three workflows. Artifacts: https://github.com/mufi4ek/lampo/actions/runs/51291114443. Removed obsolete schedule fields afterward; final CI pending. Screen helpers still depend on MainActivity; no claim of complete decoupling.
