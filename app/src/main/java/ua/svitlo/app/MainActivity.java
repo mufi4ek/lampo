@@ -967,16 +967,17 @@ public class MainActivity extends Activity {
   if(foreground&&renderBatch147.add(i.getStringExtra("region")))handler.postDelayed(applyCacheEvents147,80);
  }};
 
- private final NetworkLifecycle networkLifecycle=new NetworkLifecycle(this);
+ private NetworkLifecycle networkLifecycle;
+ private NetworkLifecycle networkLifecycle(){if(networkLifecycle==null)networkLifecycle=new NetworkLifecycle(this,handler,cacheEvents,this::refreshHome,()->{resetNetworkAttempt();refreshHome();refresh(false,false);},()->{handler.removeCallbacks(applyCacheEvents147);renderBatch147.clear();});return networkLifecycle;}
  void resetNetworkAttempt(){lastAttempt=0;}
 
 
- private void watchNetwork(){networkLifecycle.watchNetwork();}
- private void stopNetwork(){networkLifecycle.stopNetwork();}
+ private void watchNetwork(){networkLifecycle().watchNetwork();}
+ private void stopNetwork(){networkLifecycle().stopNetwork();}
  void refresh(boolean manual,boolean direct){
   if(group.isEmpty()||busy||!RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),manual?15000:Reliability.poll(this)))return;
   if(overview())refreshOverview(manual);
-  if(!Reliability.validatedInternet127(this)){networkLifecycle.markOffline();lastAttempt=System.currentTimeMillis();message="Немає інтернету. Збережений графік може бути застарілим.";Reliability.diagnostic(this,"network");refreshHome();return;}
+  if(!Reliability.validatedInternet127(this)){networkLifecycle().markOffline();lastAttempt=System.currentTimeMillis();message="Немає інтернету. Збережений графік може бути застарілим.";Reliability.diagnostic(this,"network");refreshHome();return;}
   busy=true;refreshStarted=SystemClock.elapsedRealtime();showRefreshProgress=manual||fetched==0;handler.removeCallbacks(progressTimeout);if(showRefreshProgress)handler.postDelayed(progressTimeout,12000);lastAttempt=System.currentTimeMillis();message="";updateMetadata();final String id=region;final JSONObject previous=data;
   scheduleExecutor.execute(()->{JSONObject result=null;String origin="",failure="",diagnostic="ok";long verified=0;
    try{
