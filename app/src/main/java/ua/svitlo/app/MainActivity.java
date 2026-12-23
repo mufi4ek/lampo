@@ -967,16 +967,17 @@ public class MainActivity extends Activity {
  final BroadcastReceiver cacheEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
   if(foreground&&renderBatch147.add(i.getStringExtra("region")))handler.postDelayed(applyCacheEvents147,80);
  }};
- android.net.ConnectivityManager.NetworkCallback networkCallback;
- boolean watchingNetwork=false,offlineSeen=false;private long lastReconnect=0;
- final Runnable networkRefresh=()->{if(!isDestroyed()&&!isFinishing()&&watchingNetwork&&Reliability.validatedInternet127(this)){long now=SystemClock.elapsedRealtime();if(now-lastReconnect<30000&&lastReconnect>0){handler.postDelayed(networkRefreshSafe(),30000-(now-lastReconnect));return;}lastReconnect=now;lastAttempt=0;offlineSeen=false;refreshHome();refresh(false,false);Alerts.configure(this,true);Alerts.status(this);}};
- private Runnable networkRefreshSafe(){return networkRefresh;}
- private void watchNetwork(){new NetworkLifecycle(this).watchNetwork();}
- private void stopNetwork(){new NetworkLifecycle(this).stopNetwork();}
+
+ private final NetworkLifecycle networkLifecycle=new NetworkLifecycle(this);
+ void resetNetworkAttempt(){lastAttempt=0;}
+
+
+ private void watchNetwork(){networkLifecycle.watchNetwork();}
+ private void stopNetwork(){networkLifecycle.stopNetwork();}
  void refresh(boolean manual,boolean direct){
   if(group.isEmpty()||busy||!RefreshPolicy132.due(lastAttempt,System.currentTimeMillis(),manual?15000:Reliability.poll(this)))return;
   if(overview())refreshOverview(manual);
-  if(!Reliability.validatedInternet127(this)){offlineSeen=true;lastAttempt=System.currentTimeMillis();message="Немає інтернету. Збережений графік може бути застарілим.";Reliability.diagnostic(this,"network");refreshHome();return;}
+  if(!Reliability.validatedInternet127(this)){networkLifecycle.markOffline();lastAttempt=System.currentTimeMillis();message="Немає інтернету. Збережений графік може бути застарілим.";Reliability.diagnostic(this,"network");refreshHome();return;}
   busy=true;refreshStarted=SystemClock.elapsedRealtime();showRefreshProgress=manual||fetched==0;handler.removeCallbacks(progressTimeout);if(showRefreshProgress)handler.postDelayed(progressTimeout,12000);lastAttempt=System.currentTimeMillis();message="";updateMetadata();final String id=region;final JSONObject previous=data;
   scheduleExecutor.execute(()->{JSONObject result=null;String origin="",failure="",diagnostic="ok";long verified=0;
    try{
