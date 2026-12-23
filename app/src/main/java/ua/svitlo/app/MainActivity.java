@@ -797,7 +797,7 @@ public class MainActivity extends Activity {
   if(group.isEmpty()){
    LinearLayout empty=column();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(20),dp(28),dp(20),dp(28));empty.setBackground(shape(PANEL,22));centerAdd(empty,new Glyph(this,theme,"pin",DIM),60,60,0);TextView title=text("Додати адресу\nабо підчергу",25,TEXT,true);title.setGravity(Gravity.CENTER);centerAdd(empty,title,-1,-2,18);TextView hint=text("Обери, для кого показувати графік",14,DIM,false);hint.setGravity(Gravity.CENTER);centerAdd(empty,hint,-1,-2,10);TextView plus=action("+  Додати",this::addLocation);plus.setTextColor(BG);plus.setBackground(shape(AMBER,15));centerAdd(empty,plus,-1,-2,22);LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,0,1);ep.topMargin=dp(20);root.addView(empty,ep);lastVisualKey=visualKey();finishRender(old,animatePage);return;
   }
-  new DetailHomeScreen(this).render(narrowHeader125);
+  new DetailHomeScreen(this,root,addresses,selected,region,group,data,fetched,message,()->{addressDetail=false;render();}).render(narrowHeader125);
   placeReport8(false);finishRender(old,animatePage);
  }
  private void shareAddress(JSONObject entry){
