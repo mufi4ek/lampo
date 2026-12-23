@@ -646,19 +646,18 @@ public class MainActivity extends Activity {
  TextView liveCountdown,liveIntervalClock,livePublication,liveVerified,liveReload;
  String lastVisualKey="";
  private int[] tabOffsets=new int[4];
- private boolean scheduleTomorrow167=false,changesOpen167=false;
- private String scheduleKey167="";
+ private final SchedulePanelState schedulePanelState=new SchedulePanelState();
  void dailyCard167(LocalDate day,int[] all,String freshness){
   String key=region+"|"+group+"|"+day;
-  if(!key.equals(scheduleKey167)){scheduleKey167=key;scheduleTomorrow167=false;changesOpen167=false;}
-  boolean today=!scheduleTomorrow167;
+  schedulePanelState.resetFor(key);
+  boolean today=!schedulePanelState.isTomorrow();
   LocalDate date=today?day:day.plusDays(1);
   int[] values=Arrays.copyOfRange(all,today?0:48,today?48:96);
   LinearLayout card=panel();card.setPadding(dp(14),dp(12),dp(14),dp(12));
   LinearLayout heading=row(),titles=column();
   add(titles,text("Графік відключень",19,TEXT,true),0);add(titles,text(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))),12,DIM,false),2);weighted(heading,titles,0);
   liveReload=text(busy&&showRefreshProgress?"Оновлення…":"Оновити ↻",13,AMBER,true);liveReload.setGravity(Gravity.CENTER);liveReload.setMinHeight(dp(48));liveReload.setMinWidth(dp(90));liveReload.setOnClickListener(v->refresh(true,false));heading.addView(liveReload,new LinearLayout.LayoutParams(-2,-2));add(card,heading,0);
-  LinearLayout tabs=row();for(int i=0;i<2;i++){final boolean tomorrow=i==1;boolean selectedDay=tomorrow==scheduleTomorrow167;TextView button=text(tomorrow?"Завтра":"Сьогодні",14,selectedDay?AMBER:DIM,true);button.setGravity(Gravity.CENTER);button.setMinimumHeight(dp(48));button.setBackground(shape(selectedDay?surface(0xff45402d):surface(0xff292b32),12));button.setSelected(selectedDay);button.setFocusable(true);button.setOnClickListener(v->{if(scheduleTomorrow167!=tomorrow){scheduleTomorrow167=tomorrow;changesOpen167=false;render();}});weighted(tabs,button,i==0?0:6);}add(card,tabs,8);
+  LinearLayout tabs=row();for(int i=0;i<2;i++){final boolean tomorrow=i==1;boolean selectedDay=tomorrow==schedulePanelState.isTomorrow();TextView button=text(tomorrow?"Завтра":"Сьогодні",14,selectedDay?AMBER:DIM,true);button.setGravity(Gravity.CENTER);button.setMinimumHeight(dp(48));button.setBackground(shape(selectedDay?surface(0xff45402d):surface(0xff292b32),12));button.setSelected(selectedDay);button.setFocusable(true);button.setOnClickListener(v->{if(schedulePanelState.selectDay(tomorrow)){render();}});weighted(tabs,button,i==0?0:6);}add(card,tabs,8);
   boolean suspended=Reliability.suspended(data);
   if(suspended)add(card,text("Оператор призупинив графіки · лише планові дані",12,AMBER,true),5);else if(Reliability.unverified131(this,freshness)&&ScheduleWindow.hasData(values))add(card,text("! Не оновлено",11,AMBER,false),4);
   if(!ScheduleWindow.hasData(values)){add(card,text(today?"Графік недоступний":"Графік на завтра ще недоступний",14,DIM,false),12);add(root,card,12);return;}
@@ -666,11 +665,11 @@ public class MainActivity extends Activity {
   List<int[]> changes=DailySchedule167.changes(previous,values);
   if(!changes.isEmpty()){
    LinearLayout summary=column();summary.setPadding(dp(12),dp(8),dp(12),dp(8));summary.setBackground(shape(surface(0xff292b32),12));
-   LinearLayout h=row();weighted(h,text("Нещодавні зміни",14,TEXT,true),0);TextView toggle=text(changes.size()+" · "+(changesOpen167?"⌃":"⌄"),13,AMBER,true);h.addView(toggle,new LinearLayout.LayoutParams(-2,-2));h.setMinimumHeight(dp(44));h.setFocusable(true);add(summary,h,0);
+   LinearLayout h=row();weighted(h,text("Нещодавні зміни",14,TEXT,true),0);TextView toggle=text(changes.size()+" · "+(schedulePanelState.isChangesOpen()?"⌃":"⌄"),13,AMBER,true);h.addView(toggle,new LinearLayout.LayoutParams(-2,-2));h.setMinimumHeight(dp(44));h.setFocusable(true);add(summary,h,0);
    int gained=0,lost=0;boolean uncertain=false;for(int[] c:changes){if(c[2]==Schedule.OFF&&c[3]==Schedule.ON)gained+=c[1]-c[0];else if(c[2]==Schedule.ON&&c[3]==Schedule.OFF)lost+=c[1]-c[0];else uncertain=true;}
    int net=gained-lost;add(summary,text(net==0?(uncertain?"Уточнено графік":"Час зі світлом не змінився"):"На "+hoursLabel(Math.abs(net))+(net>0?" більше":" менше")+" світла"+(uncertain?" · є уточнення":""),13,net>0?GREEN:net<0?RED:DIM,true),2);
    LinearLayout detail=column();for(int[] c:changes){LinearLayout r=row(),left=column();add(left,text(Schedule.time(c[0])+"–"+Schedule.time(c[1]),13,TEXT,true),0);boolean gain=c[2]==Schedule.OFF&&c[3]==Schedule.ON,loss=c[2]==Schedule.ON&&c[3]==Schedule.OFF;add(left,text(gain?"Скасовано відключення":loss?"Додано відключення":shortState(c[2])+" → "+shortState(c[3]),12,DIM,false),2);weighted(r,left,0);if(gain||loss)r.addView(text((gain?"+":"−")+hoursLabel(c[1]-c[0]),12,gain?GREEN:RED,true));add(detail,r,10);}
-   detail.setVisibility(changesOpen167?View.VISIBLE:View.GONE);add(summary,detail,0);h.setOnClickListener(v->{changesOpen167=!changesOpen167;detail.setVisibility(changesOpen167?View.VISIBLE:View.GONE);toggle.setText(changes.size()+" · "+(changesOpen167?"⌃":"⌄"));});add(card,summary,10);
+   detail.setVisibility(schedulePanelState.isChangesOpen()?View.VISIBLE:View.GONE);add(summary,detail,0);h.setOnClickListener(v->{schedulePanelState.toggleChanges();detail.setVisibility(schedulePanelState.isChangesOpen()?View.VISIBLE:View.GONE);toggle.setText(changes.size()+" · "+(schedulePanelState.isChangesOpen()?"⌃":"⌄"));});add(card,summary,10);
   }
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int at=now.getHour()*2+now.getMinute()/30;
   for(int[] r:DailySchedule167.runs(values)){int k=r[0],end=r[1],state=r[2];boolean active=today&&!suspended&&"current".equals(freshness)&&state!=Schedule.UNKNOWN&&at>=k&&at<end;
