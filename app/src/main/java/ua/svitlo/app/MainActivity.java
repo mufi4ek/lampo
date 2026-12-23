@@ -543,7 +543,7 @@ public class MainActivity extends Activity {
   Motion.wire(body);if(w!=null)w.setWindowAnimations(Motion.enabled(this)?R.style.LampoSheetAnimation:0);boolean hint=pendingOnboarding==index;if(hint)pendingOnboarding=-1;d.setOnDismissListener(dialog->{flushAddressPreferences();render();if(hint)notificationHint(index);});body.requestFocus();d.show();if(w!=null){w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(560)),-2);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams attrs=w.getAttributes();attrs.dimAmount=.62f;w.setAttributes(attrs);}
  }
  GradientDrawable placeBackground(boolean chosen){GradientDrawable b=shape(chosen?0xff393324:0xff25262c,16);b.setStroke(dp(chosen?2:1),chosen?fg(AMBER):surface(0xff393a42));return b;}
- void manageAddresses(){new PlacesScreen(this).show();}
+ void manageAddresses(){new PlacesScreen(this,addresses,selected,this::selectAddress,this::placeActions,this::sortAddresses,this::addLocation).show();}
  private String shortAddress(JSONObject a){
   if(a.optBoolean("groupOnly",false))return "";
   String street=a.optString("street","").trim(),house=a.optString("house","").trim();
