@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189', 'dev/mainactivity-refactor-191']
   workflow_dispatch:
 permissions:
   contents: read
