@@ -26,3 +26,6 @@ Build 263 compiled Android sources but failed two PlacesState tests due to Robol
 Build 280 (9069ea6) passed all three workflows. Artifacts: https://github.com/mufi4ek/lampo/actions/runs/51291114443. Removed obsolete schedule fields afterward; final CI pending. Screen helpers still depend on MainActivity; no claim of complete decoupling.
 
 Architecture follow-up: build 284 passed all workflows. NetworkLifecycle and HomeScreen no longer require MainActivity; PlacesScreen, OverviewScreen, SettingsScreen, DetailHomeScreen and AddressFlow receive explicit data/actions where practical. Remaining UI helpers retain Activity coupling intentionally; final CI and physical-device regression are pending.
+
+## Final automated verification
+Build 298 (https://github.com/mufi4ek/lampo/actions/runs/51519380990), code commit `2d1fad83e6b6d3eaed40f81e7c4790d73d91e75b`: Android build, development tests and secret scanning all passed. Signed APK artifact 17741501186; AAB artifact 17740777435; SBOM 17741630503; test reports 17741335619; R8 mapping 17741246168. MainActivity decreased from 250951 to 222791 characters. Physical-device regression remains unverified: check address switching, settings, offline/reconnect, midnight transitions, notification permissions and countdowns on actual devices. Do not merge or deploy automatically.
