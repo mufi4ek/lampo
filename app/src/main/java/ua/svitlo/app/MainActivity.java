@@ -88,8 +88,8 @@ public class MainActivity extends Activity {
   LinearLayout v=row();v.setPadding(dp(13),dp(12),dp(13),dp(12));v.setMinimumHeight(dp(68));v.setBackground(shape(primary?0xff3a3322:0xff303137,15));
   fixed(v,new Glyph(this,theme,glyph,primary?AMBER:DIM),32,32,0);LinearLayout labels=column();add(labels,text(title,16,TEXT,true),0);add(labels,text(hint,12,DIM,false),3);weighted(v,labels,12);v.setOnClickListener(w->click.run());return v;
  }
- void addLocation(){new AddressFlow(this,()->{recheckIndex=-1;pendingLookupPath=null;},id->{lookupRegion=id;choose();}).show();}
- void addressForm(String id,String city,String street,String house){new AddressFlow(this,()->{recheckIndex=-1;pendingLookupPath=null;},id->{lookupRegion=id;choose();}).addressForm(id,city,street,house);}
+ void addLocation(){new AddressFlow(this,()->{recheckIndex=-1;pendingLookupPath=null;},regionId->{lookupRegion=regionId;choose();}).show();}
+ void addressForm(String id,String city,String street,String house){new AddressFlow(this,()->{recheckIndex=-1;pendingLookupPath=null;},regionId->{lookupRegion=regionId;choose();}).addressForm(id,city,street,house);}
 
  private boolean catalogRefresh178Busy=false;
  private void refreshCatalog178(){
