@@ -15,6 +15,7 @@ android {
   debug { enableUnitTestCoverage true }
   release {
    minifyEnabled true
+   shrinkResources true
    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-play188.pro'
    ndk { debugSymbolLevel 'SYMBOL_TABLE' }
    if (signingFile) signingConfig signingConfigs.release
@@ -22,7 +23,7 @@ android {
  }
  namespace 'ua.svitlo.app'
  compileSdk 36
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 190; versionName '1.9.12' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 191; versionName '1.9.13' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -44,7 +45,7 @@ tasks.register('releaseDependencySbom') {
    .sort { a,b -> (a.group+':'+a.name+':'+a.version) <=> (b.group+':'+b.name+':'+b.version) }
   def output = layout.buildDirectory.file('reports/sbom/release-runtime.cdx.json').get().asFile
   output.parentFile.mkdirs()
-  output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([bomFormat:'CycloneDX',specVersion:'1.5',version:1,metadata:[component:[type:'application',name:'ua.lampa.app',version:'1.9.11']],components:components]))
+  output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([bomFormat:'CycloneDX',specVersion:'1.5',version:1,metadata:[component:[type:'application',name:'ua.lampa.app',version:android.defaultConfig.versionName]],components:components]))
  }
 }
 
