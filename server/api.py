@@ -26,6 +26,7 @@ from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
 from regional_cache import RegionalCache
 from operator_alerts import OperatorAlerts
+from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 import time
 
@@ -36,6 +37,7 @@ CACHE.mkdir(parents=True,exist_ok=True)
 REGIONAL_CACHE = RegionalCache(CACHE)
 LOG = logging.getLogger("lampa")
 POLL = 300
+SOURCE_BREAKER = SourceBreaker()
 
 def path_for(region):
     return CACHE / (region+".json")
@@ -74,14 +76,16 @@ async def refresh(session,region,op,monitor=None):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
         if monitor:monitor.finish(region,key,ok,code,publication)
-    if region in FEEDS:
+    if region in FEEDS and SOURCE_BREAKER.allowed(region,"mirror"):
         start("mirror")
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
+            SOURCE_BREAKER.success(region,"mirror")
             reason=candidate_error(data,previous,now)
             finish("mirror",not reason,reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
+            SOURCE_BREAKER.failure(region,"mirror")
             finish("mirror",False,error_code(exc))
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # Keep same-operator fallbacks and never overwrite a newer cache.
@@ -89,9 +93,11 @@ async def refresh(session,region,op,monitor=None):
         for i,src in enumerate(op.sources):
             if isinstance(src,AddressSource):continue
             key="operator:"+str(i)
+            if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
+                SOURCE_BREAKER.success(region,key)
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
@@ -102,6 +108,7 @@ async def refresh(session,region,op,monitor=None):
                     candidates.append(data)
                     break
             except Exception as exc:
+                SOURCE_BREAKER.failure(region,key)
                 finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     for data in sorted(candidates,key=timestamp,reverse=True):
