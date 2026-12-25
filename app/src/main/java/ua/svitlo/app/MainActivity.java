@@ -1130,7 +1130,7 @@ public class MainActivity extends Activity {
   d[0]=sheet("Населений пункт","Міста, селища та села України · GeoNames",l->{
    EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Назва населеного пункту");field.setTextColor(fg(TEXT));field.setHintTextColor(fg(DIM));field.setBackground(shape(0xff303137,12));field.setPadding(dp(12),dp(10),dp(12),dp(10));add(l,field,8);
    LinearLayout results=column();add(l,results,8);final long[] sequence={0};
-   Runnable search=()->{String query=field.getText().toString().trim();if(query.length()<2){field.setError("Щонайменше 2 символи");return;}long seq=++sequence[0];results.removeAllViews();add(results,text("Пошук…",13,DIM,false),4);
+   Runnable search=()->{String query=field.getText().toString().trim();long seq=++sequence[0];if(query.length()<2){results.removeAllViews();field.setError("Щонайменше 2 символи");return;}results.removeAllViews();add(results,text("Пошук…",13,DIM,false),4);
     weatherWorker150.execute(()->{JSONObject response=null;try{response=new JSONObject(download(LAMPO_API+"/weather/search?q="+encodeSafe(query),128*1024));}catch(Exception ignored){}final JSONObject data=response;runOnUiThread(()->{
      if(isDestroyed()||d[0]==null||!d[0].isShowing()||seq!=sequence[0])return;results.removeAllViews();JSONArray places=data==null?null:data.optJSONArray("places");
      if(places==null||places.length()==0){add(results,text(places==null?"Довідник тимчасово недоступний":"Нічого не знайдено",13,DIM,false),6);return;}
