@@ -25,6 +25,8 @@ from address115 import resolve_exact
 from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
 from regional_cache import RegionalCache
+from operator_alerts import OperatorAlerts
+from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 import time
 
@@ -35,6 +37,7 @@ CACHE.mkdir(parents=True,exist_ok=True)
 REGIONAL_CACHE = RegionalCache(CACHE)
 LOG = logging.getLogger("lampa")
 POLL = 300
+SOURCE_BREAKER = SourceBreaker()
 
 def path_for(region):
     return CACHE / (region+".json")
@@ -73,14 +76,16 @@ async def refresh(session,region,op,monitor=None):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
         if monitor:monitor.finish(region,key,ok,code,publication)
-    if region in FEEDS:
+    if region in FEEDS and SOURCE_BREAKER.allowed(region,"mirror"):
         start("mirror")
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
+            SOURCE_BREAKER.success(region,"mirror")
             reason=candidate_error(data,previous,now)
             finish("mirror",not reason,reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
+            SOURCE_BREAKER.failure(region,"mirror")
             finish("mirror",False,error_code(exc))
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # Keep same-operator fallbacks and never overwrite a newer cache.
@@ -88,9 +93,11 @@ async def refresh(session,region,op,monitor=None):
         for i,src in enumerate(op.sources):
             if isinstance(src,AddressSource):continue
             key="operator:"+str(i)
+            if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
+                SOURCE_BREAKER.success(region,key)
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
@@ -101,6 +108,7 @@ async def refresh(session,region,op,monitor=None):
                     candidates.append(data)
                     break
             except Exception as exc:
+                SOURCE_BREAKER.failure(region,key)
                 finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     for data in sorted(candidates,key=timestamp,reverse=True):
@@ -164,7 +172,7 @@ async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
     return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
-                  "regions":len(OPS),"pushConfigured":bool(request.app["push"].credentials)})
+                  "regions":len(OPS),"operatorHealth":request.app["monitor"].snapshot(request.app["monitor_config"])["summary"],"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
     region=request.match_info["region"]
@@ -439,16 +447,19 @@ async def lifecycle(app):
         task=asyncio.create_task(collector(app))
         push_task=asyncio.create_task(app["push"].loop(session))
         maintenance_task=asyncio.create_task(maintenance(app))
+        alert_task=asyncio.create_task(app["operator_alerts"].loop(session,app["monitor"],app["monitor_config"]))
         try:
             yield
         finally:
             task.cancel()
             push_task.cancel()
             maintenance_task.cancel()
-            await asyncio.gather(task,push_task,maintenance_task,return_exceptions=True)
+            alert_task.cancel()
+            await asyncio.gather(task,push_task,maintenance_task,alert_task,return_exceptions=True)
             app["push"].db.close()
             app["devices"].db.close()
             app["monitor"].close()
+            app["operator_alerts"].close()
 
 @web.middleware
 async def access_control(request,handler):
@@ -514,6 +525,7 @@ def create_app():
     app["devices"]=Devices(CACHE/"access.sqlite3")
     app["limits"]=Limits()
     app["monitor"]=Monitor(CACHE/"operator-monitor.sqlite3")
+    app["operator_alerts"]=OperatorAlerts(CACHE/"operator-alerts.sqlite3")
     app["monitor_config"]=configuration(OPS,FEEDS,AddressSource,POLL)
     app.router.add_get("/admin/operators",dashboard)
     app.router.add_get("/admin/operators.json",dashboard)
