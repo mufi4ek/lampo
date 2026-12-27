@@ -23,8 +23,9 @@ final class HistoryStore {
    }
    history.put(date,saved);ArrayList<String> keys=new ArrayList<>();for(Iterator<String> it=history.keys();it.hasNext();)keys.add(it.next());Collections.sort(keys);
    for(String d:keys){try{if(LocalDate.parse(d).isBefore(today.minusDays(29)))history.remove(d);}catch(Exception e){history.remove(d);}}
-   for(String d:keys){if(history.toString().length()<=512*1024)break;if(!d.equals(date))history.remove(d);}
-   prefs.edit().putString("history_"+region,history.toString()).putLong(orderKey+"_publication",published).putLong(orderKey+"_checked",checked).apply();
+   String serialized=history.toString();
+   for(String d:keys){if(serialized.length()<=512*1024)break;if(!d.equals(date)&&history.remove(d)!=null)serialized=history.toString();}
+   prefs.edit().putString("history_"+region,serialized).putLong(orderKey+"_publication",published).putLong(orderKey+"_checked",checked).apply();
   }catch(Exception ignored){}
  }
  private static void recordDiff(Context c,String region,JSONObject data){
