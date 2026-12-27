@@ -565,29 +565,6 @@ public class MainActivity extends Activity {
   return address.isEmpty()?"Підчерга "+g:address+" · "+g;
  }
  List<Integer> placeOrder(){return PlacesState.placeOrder(addresses.length(), i->addresses.optJSONObject(i)!=null, i->addresses.optJSONObject(i).optBoolean("pinned",false));}
- private void placeCarousel(){
-  LinearLayout heading=row();weighted(heading,text("Мої адреси",15,TEXT,true),0);
-  TextView manage=text("Усі ›",13,AMBER,true);manage.setPadding(dp(12),dp(5),0,dp(5));manage.setOnClickListener(v->manageAddresses());heading.addView(manage,new LinearLayout.LayoutParams(-2,-2));add(root,heading,6);
-  HorizontalScrollView sc=new HorizontalScrollView(this);placesScroll=sc;sc.setHorizontalScrollBarEnabled(false);sc.setClipToPadding(false);LinearLayout cards=row();sc.addView(cards,new FrameLayout.LayoutParams(-2,-2));final View[] active={null};
-  for(int i:placeOrder()){
-   final int n=i;JSONObject a=addresses.optJSONObject(i);if(a==null)continue;boolean chosen=i==selected;
-   FrameLayout card=new FrameLayout(this);card.setBackground(placeBackground(chosen));
-   LinearLayout content=row();content.setPadding(dp(9),dp(8),dp(a.optBoolean("pinned",false)?21:9),dp(8));
-   fixed(content,new Glyph(this,theme,placeIcon(a),placeColor(a)),25,25,0);
-   LinearLayout labels=column();
-   TextView title=text(compactPlaceName(a),14,TEXT,true);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);add(labels,title,0);
-   TextView sub=text(compactPlaceDetail(a),11,DIM,false);sub.setMaxLines(2);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);add(labels,sub,2);
-   weighted(content,labels,7);card.addView(content,new FrameLayout.LayoutParams(-1,-1));
-   if(a.optBoolean("pinned",false)){
-    Glyph pin=new Glyph(this,theme,"pushpin",AMBER);FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(dp(15),dp(15),Gravity.TOP|Gravity.RIGHT);pp.topMargin=dp(6);pp.rightMargin=dp(6);card.addView(pin,pp);
-   }
-   card.setContentDescription(placeName(a)+", "+placeDetail(a)+(a.optBoolean("pinned",false)?", основне":"")+(chosen?", обрано":""));
-   card.setOnClickListener(v->{if(n!=selected)selectAddress(n);});card.setOnLongClickListener(v->{placeActions(n);return true;});
-   fixed(cards,card,getResources().getConfiguration().screenWidthDp>=600?180:156,66,cards.getChildCount()==0?0:7);if(chosen)active[0]=card;
-  }
-  LinearLayout plus=column();plus.setGravity(Gravity.CENTER);plus.setBackground(placeBackground(false));centerAdd(plus,new Glyph(this,theme,"plus",AMBER),23,23,0);TextView label=text("Додати",11,AMBER,true);label.setGravity(Gravity.CENTER);centerAdd(plus,label,-1,-2,2);plus.setOnClickListener(v->addLocation());fixed(cards,plus,62,66,7);
-  add(root,sc,4);final int offset=placesOffset;final boolean reveal=revealPlace;revealPlace=false;sc.post(()->{if(placesScroll!=sc)return;int x=offset;if(reveal&&active[0]!=null){if(active[0].getLeft()<x)x=active[0].getLeft();else if(active[0].getRight()>x+sc.getWidth())x=active[0].getRight()-sc.getWidth();}sc.scrollTo(Math.max(0,x),0);});
- }
  private void removeAddress(int i){JSONObject a=addresses.optJSONObject(i);if(a==null)return;final Dialog[] d=new Dialog[1];d[0]=sheet("Видалити адресу?",a.optString("address"),l->{add(l,sheetButton("Видалити",false,()->{d[0].dismiss();addresses.remove(i);if(addresses.length()==0){selected=-1;group="";persist();render();}else selectAddress(i==selected?Math.min(i,addresses.length()-1):Math.max(0,selected-(i<selected?1:0)));}),14);add(l,sheetButton("Скасувати",false,()->d[0].dismiss()),8);});}
  private void saveLocation(String label,String g,boolean groupOnly,String city,String street,String house,JSONObject response){
   try{JSONArray lookupPath=pendingLookupPath;pendingLookupPath=null;if(recheckIndex>=0){int target=recheckIndex;recheckIndex=-1;JSONObject existing=addresses.optJSONObject(target);if(existing!=null&&lookupRegion.equals(existing.optString("region"))&&!groupOnly&&lookupPath!=null){confirmRecheck(target,existing,label,g,lookupPath);return;}}for(int i=0;i<addresses.length();i++){JSONObject old=addresses.optJSONObject(i);if(old!=null&&label.equals(old.optString("address"))&&g.equals(old.optString("group"))&&lookupRegion.equals(old.optString("region","kyiv-region"))){selectAddress(i);return;}}
