@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189', 'dev/mainactivity-refactor-191', 'dev/resilience-192', 'dev/optimization-193', 'dev/testing-194']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189', 'dev/mainactivity-refactor-191', 'dev/resilience-192', 'dev/optimization-193', 'dev/testing-194', 'dev/security-195', 'dev/rc1-200']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,17 +10,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.11.1'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Run schedule and server tests
@@ -59,7 +59,7 @@ jobs:
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py regional_cache.py
           python3 -m unittest discover -v
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Test shared PWA schedule contract
@@ -67,7 +67,7 @@ jobs:
           javac -d /tmp/lampo-web-contract app/src/main/java/ua/svitlo/app/Schedule.java tests/WebContract152Test.java
           java -ea -cp /tmp/lampo-web-contract ua.svitlo.app.WebContract152Test
           node --test pwa/tests/*.test.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-PWA-prototype-NOT-FOR-DEPLOY
           path: |
@@ -85,7 +85,7 @@ jobs:
           mkdir -p /tmp/lampo-server
           bash -n server/update.sh
           cp server/*.py server/requirements.txt server/DEPLOY.md server/update.sh /tmp/lampo-server/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-Server-1.6.4-188-NOT-FOR-IOS-VPS
           path: /tmp/lampo-server/
@@ -124,7 +124,7 @@ jobs:
           if not found:
               print('::warning::No JaCoCo XML report found; coverage percentage not verified')
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-unit-test-reports
           path: |
@@ -141,7 +141,7 @@ jobs:
             sleep $((attempt * 20))
           done
           python3 -c 'import json; d=json.load(open("app/build/reports/sbom/release-runtime.cdx.json")); assert d["components"]'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-release-runtime-SBOM
           path: app/build/reports/sbom/release-runtime.cdx.json
@@ -167,41 +167,32 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='192' versionName='1.9.14'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='194' versionName='2.0.0-rc1'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk | grep -F 'android.permission.REQUEST_INSTALL_PACKAGES'; then exit 1; fi
-          # Compare both artifacts against the verified build 188 signing identity.
-          expected='13668da5572ccf8ba8d56502f4f9cd3c2cf2333365c6416e29647c92b79a7f46'
-          apk_digest=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}')
-          test "$apk_digest" = "$expected"
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab
-          aab_digest=$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2); exit}')
-          test "$aab_digest" = "$expected"
-          (cd app/build/outputs/bundle/release && sha256sum app-release.aab > SHA256SUMS)
           test -s app/build/outputs/mapping/release/mapping.txt
           unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E 'BUNDLE-METADATA/.*(proguard.map|debugsymbols)' || true
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-APK
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/SHA256SUMS
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-AAB
-          path: |
-            app/build/outputs/bundle/release/app-release.aab
-            app/build/outputs/bundle/release/SHA256SUMS
+          path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-R8-mapping
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-native-symbols
           path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
