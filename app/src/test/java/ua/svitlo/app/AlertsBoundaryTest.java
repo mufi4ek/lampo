@@ -124,4 +124,24 @@ public class AlertsBoundaryTest {
   Alerts.cache(context).edit().putString("data_kyiv","broken").commit();
   assertEquals(0,Alerts.read(context,"kyiv").length());
  }
+ @Test public void regionSelectionDeduplicatesAndIgnoresEmptyRegions() throws Exception {
+  Alerts.settings(context).edit().putString("powerMode150","normal").putString("addresses",new JSONArray()
+   .put(new JSONObject().put("region","kyiv").put("notify",true))
+   .put(new JSONObject().put("region","kyiv").put("notify",false))
+   .put(new JSONObject().put("region","").put("notify",true))
+   .put(new JSONObject().put("region","odesa").put("notify",false)).toString()).commit();
+  assertTrue(Alerts.regions(context).contains("kyiv"));
+  assertTrue(Alerts.regions(context).contains("odesa"));
+  assertFalse(Alerts.regions(context).contains(""));
+ }
+ @Test public void reminderLeadNormalizationAndPlaceIdentity() throws Exception {
+  JSONObject p=new JSONObject().put("region","kyiv").put("group","GPV3.2").put("address","Test")
+   .put("notifyLeads",new JSONArray().put(15).put(5).put(15))
+   .put("restoreLeads",new JSONArray().put(30).put(10));
+  assertArrayEquals(new int[]{5,15},Alerts.leads(p,false));
+  assertArrayEquals(new int[]{10,30},Alerts.leads(p,true));
+  assertEquals("kyiv|GPV3.2|Test",Alerts.key(p));
+  assertFalse(Alerts.enabled(null));
+  assertFalse(Alerts.enabled(p));
+ }
 }
