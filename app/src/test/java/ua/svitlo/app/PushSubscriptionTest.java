@@ -97,6 +97,17 @@ public class PushSubscriptionTest {
   assertNull(jobs.getPendingJob(PushSync.PERIODIC));
   assertNull(jobs.getPendingJob(PushSync.NOW));
  }
+ @Test public void removingUnregisteredSubscriptionsCancelsBothJobs() throws Exception {
+  save(new JSONArray().put(place(1,true)));
+  PushSync.schedule(context,true);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNotNull(jobs.getPendingJob(PushSync.NOW));
+  assertNotNull(jobs.getPendingJob(PushSync.PERIODIC));
+  save(new JSONArray());
+  PushSync.schedule(context,true);
+  assertNull(jobs.getPendingJob(PushSync.NOW));
+  assertNull(jobs.getPendingJob(PushSync.PERIODIC));
+ }
  @Test public void lowerChargeBoundAndNoAddressDisclosure() throws Exception {
   save(new JSONArray().put(place(1,true).put("chargeDuration",-1).put("name","Private name")));
   JSONObject row=PushSync.subscriptions(context).getJSONObject(0);
