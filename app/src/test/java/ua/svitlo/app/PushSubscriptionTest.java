@@ -138,4 +138,27 @@ public class PushSubscriptionTest {
   p.edit().putBoolean("pending",true).commit();
   assertFalse(PushSync.isCurrent(p,"test-token","[]",now));
  }
+ @Test public void registrationRetriesAndUnregistersWithoutNetwork() throws Exception {
+  save(new JSONArray().put(place(1,true)));
+  android.content.SharedPreferences p=PushSync.prefs(context);
+  assertFalse(PushSync.sync(context,()->"test-token",body->false));
+  assertTrue(p.getBoolean("pending",false));
+  assertFalse(p.getBoolean("registered",false));
+  assertTrue(PushSync.sync(context,()->"test-token",body->{
+   assertEquals("test-token",body.getString("token"));
+   assertEquals(1,body.getJSONArray("subscriptions").length());
+   assertFalse(body.getString("device").isEmpty());
+   assertFalse(body.getString("secret").isEmpty());
+   return true;
+  }));
+  assertTrue(p.getBoolean("registered",false));
+  assertFalse(p.getBoolean("pending",true));
+  assertTrue(PushSync.sync(context,()->"test-token",body->{throw new AssertionError("duplicate registration");}));
+  save(new JSONArray());
+  assertTrue(PushSync.sync(context,()->"test-token",body->{
+   assertEquals(0,body.getJSONArray("subscriptions").length());return true;
+  }));
+  assertFalse(p.getBoolean("registered",true));
+  assertFalse(p.getBoolean("pending",true));
+ }
 }
