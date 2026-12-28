@@ -104,4 +104,25 @@ public class PushSubscriptionTest {
   assertFalse(row.has("name"));
   assertFalse(row.has("address"));
  }
+ @Test public void activeSubscriptionsScheduleNetworkJobsWithoutDuplicates() throws Exception {
+  save(new JSONArray().put(place(1,true)));
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  PushSync.schedule(context,true);
+  android.app.job.JobInfo periodic=jobs.getPendingJob(PushSync.PERIODIC);
+  assertNotNull(periodic);
+  assertTrue(periodic.isPeriodic());
+  assertEquals(6*60*60*1000L,periodic.getIntervalMillis());
+  assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY,periodic.getNetworkType());
+  assertNotNull(jobs.getPendingJob(PushSync.NOW));
+  PushSync.schedule(context,true);
+  assertEquals(2,jobs.getAllPendingJobs().stream().filter(j->j.getId()==PushSync.NOW||j.getId()==PushSync.PERIODIC).count());
+ }
+ @Test public void registeredDeviceWithoutSubscriptionsStillSchedulesUnregistration() throws Exception {
+  save(new JSONArray());
+  PushSync.prefs(context).edit().putBoolean("registered",true).commit();
+  PushSync.schedule(context,true);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNotNull(jobs.getPendingJob(PushSync.NOW));
+  assertNotNull(jobs.getPendingJob(PushSync.PERIODIC));
+ }
 }
