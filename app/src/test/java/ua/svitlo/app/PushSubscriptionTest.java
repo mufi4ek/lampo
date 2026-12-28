@@ -84,4 +84,24 @@ public class PushSubscriptionTest {
   assertFalse(Alerts.once(context, event));
   assertTrue(Alerts.once(context, Alerts.eventKey("kyiv|GPV3.2|Test", "before", 1000L, 5)));
  }
+ @Test public void emptyUnregisteredSyncDoesNotRequireFirebase() throws Exception {
+  save(new JSONArray());
+  assertTrue(PushSync.sync(context));
+  assertFalse(PushSync.test(context,"local-test"));
+  assertFalse(PushSync.prefs(context).contains("token"));
+ }
+ @Test public void emptySubscriptionsCancelPeriodicJob() throws Exception {
+  save(new JSONArray());
+  PushSync.schedule(context,true);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNull(jobs.getPendingJob(PushSync.PERIODIC));
+  assertNull(jobs.getPendingJob(PushSync.NOW));
+ }
+ @Test public void lowerChargeBoundAndNoAddressDisclosure() throws Exception {
+  save(new JSONArray().put(place(1,true).put("chargeDuration",-1).put("name","Private name")));
+  JSONObject row=PushSync.subscriptions(context).getJSONObject(0);
+  assertEquals(30,row.getInt("chargeDuration"));
+  assertFalse(row.has("name"));
+  assertFalse(row.has("address"));
+ }
 }
