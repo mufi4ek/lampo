@@ -23,7 +23,7 @@ android {
  }
  namespace 'ua.svitlo.app'
  compileSdk 36
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 191; versionName '1.9.13' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 192; versionName '1.9.14' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -51,3 +51,14 @@ tasks.register('releaseDependencySbom') {
 
 android.sourceSets.main.java.exclude '**/Updates.java'
 android.sourceSets.main.java.srcDir 'src/channel/java'
+
+// Robolectric loads instrumented Android/application classes without a code-source location.
+// Keep them visible to JaCoCo while excluding JDK internals from agent instrumentation.
+tasks.withType(Test).configureEach {
+ // Use the canonical Maven Central endpoint for Robolectric SDK downloads.
+ systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+ jacoco {
+  includeNoLocationClasses = true
+  excludes = ['jdk.internal.*']
+ }
+}
