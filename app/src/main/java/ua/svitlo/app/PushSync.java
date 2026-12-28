@@ -28,19 +28,27 @@ final class PushSync {
    if((immediate||!a.toString().equals(p.getString("subscriptions","")))&&jobs.getPendingJob(NOW)==null)jobs.schedule(new JobInfo.Builder(NOW,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
   }catch(Exception ignored){}
  }
+ interface TokenSource {String get() throws Exception;}
+ interface RegistrationTransport {boolean post(JSONObject body) throws Exception;}
  static synchronized boolean sync(Context c)throws Exception{
+  return sync(c,()->Tasks.await(FirebaseMessaging.getInstance().getToken(),20,TimeUnit.SECONDS),body->register(c,body));
+ }
+ static synchronized boolean sync(Context c,TokenSource tokens,RegistrationTransport transport)throws Exception{
   SharedPreferences p=prefs(c);JSONArray a=subscriptions(c);
   if(a.length()==0&&!p.getBoolean("registered",false)&&!p.getBoolean("pending",false))return true;
-  String token=Tasks.await(FirebaseMessaging.getInstance().getToken(),20,TimeUnit.SECONDS);
-  String raw=a.toString();
+  String token=tokens.get();String raw=a.toString();
   if(isCurrent(p,token,raw,System.currentTimeMillis()))return true;
   JSONObject body=new JSONObject().put("device",credential(c,"device")).put("secret",credential(c,"secret")).put("token",token).put("subscriptions",a);
-  HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"push/register").openConnection();
-  h.setConnectTimeout(10000);h.setReadTimeout(15000);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
-  byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);h.setFixedLengthStreamingMode(bytes.length);
   p.edit().putBoolean("pending",true).apply();
-  try{try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}if(h.getResponseCode()!=200)return false;
-   p.edit().putBoolean("registered",a.length()>0).putBoolean("pending",false).putString("token",token).putString("subscriptions",raw).putLong("updated",System.currentTimeMillis()).apply();return true;
+  if(!transport.post(body))return false;
+  p.edit().putBoolean("registered",a.length()>0).putBoolean("pending",false).putString("token",token).putString("subscriptions",raw).putLong("updated",System.currentTimeMillis()).apply();return true;
+ }
+ private static boolean register(Context c,JSONObject body)throws Exception{
+  HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"push/register").openConnection();
+  try{
+   h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(15000);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
+   byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);h.setFixedLengthStreamingMode(bytes.length);
+   try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}return h.getResponseCode()==200;
   }finally{h.disconnect();}
  }
  static boolean isCurrent(SharedPreferences p,String token,String raw,long now){
