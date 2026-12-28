@@ -55,6 +55,8 @@ android.sourceSets.main.java.srcDir 'src/channel/java'
 // Robolectric loads instrumented Android/application classes without a code-source location.
 // Keep them visible to JaCoCo while excluding JDK internals from agent instrumentation.
 tasks.withType(Test).configureEach {
+ // Use the canonical Maven Central endpoint for Robolectric SDK downloads.
+ systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
  jacoco {
   includeNoLocationClasses = true
   excludes = ['jdk.internal.*']
