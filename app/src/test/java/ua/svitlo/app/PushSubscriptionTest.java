@@ -84,4 +84,81 @@ public class PushSubscriptionTest {
   assertFalse(Alerts.once(context, event));
   assertTrue(Alerts.once(context, Alerts.eventKey("kyiv|GPV3.2|Test", "before", 1000L, 5)));
  }
+ @Test public void emptyUnregisteredSyncDoesNotRequireFirebase() throws Exception {
+  save(new JSONArray());
+  assertTrue(PushSync.sync(context));
+  assertFalse(PushSync.test(context,"local-test"));
+  assertFalse(PushSync.prefs(context).contains("token"));
+ }
+ @Test public void emptySubscriptionsCancelPeriodicJob() throws Exception {
+  save(new JSONArray());
+  PushSync.schedule(context,true);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNull(jobs.getPendingJob(PushSync.PERIODIC));
+  assertNull(jobs.getPendingJob(PushSync.NOW));
+ }
+ @Test public void lowerChargeBoundAndNoAddressDisclosure() throws Exception {
+  save(new JSONArray().put(place(1,true).put("chargeDuration",-1).put("name","Private name")));
+  JSONObject row=PushSync.subscriptions(context).getJSONObject(0);
+  assertEquals(30,row.getInt("chargeDuration"));
+  assertFalse(row.has("name"));
+  assertFalse(row.has("address"));
+ }
+ @Test public void activeSubscriptionsScheduleNetworkJobsWithoutDuplicates() throws Exception {
+  save(new JSONArray().put(place(1,true)));
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  PushSync.schedule(context,true);
+  android.app.job.JobInfo periodic=jobs.getPendingJob(PushSync.PERIODIC);
+  assertNotNull(periodic);
+  assertTrue(periodic.isPeriodic());
+  assertEquals(6*60*60*1000L,periodic.getIntervalMillis());
+  assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY,periodic.getNetworkType());
+  assertNotNull(jobs.getPendingJob(PushSync.NOW));
+  PushSync.schedule(context,true);
+  assertEquals(2,jobs.getAllPendingJobs().stream().filter(j->j.getId()==PushSync.NOW||j.getId()==PushSync.PERIODIC).count());
+ }
+ @Test public void registeredDeviceWithoutSubscriptionsStillSchedulesUnregistration() throws Exception {
+  save(new JSONArray());
+  PushSync.prefs(context).edit().putBoolean("registered",true).commit();
+  PushSync.schedule(context,true);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNotNull(jobs.getPendingJob(PushSync.NOW));
+  assertNotNull(jobs.getPendingJob(PushSync.PERIODIC));
+ }
+ @Test public void registrationFreshnessRejectsPendingChangesExpiryAndClockRollback() {
+  android.content.SharedPreferences p=PushSync.prefs(context);
+  long now=100000000L;
+  p.edit().putString("token","test-token").putString("subscriptions","[]").putLong("updated",now).commit();
+  assertTrue(PushSync.isCurrent(p,"test-token","[]",now));
+  assertFalse(PushSync.isCurrent(p,"other","[]",now));
+  assertFalse(PushSync.isCurrent(p,"test-token","[{}]",now));
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now-1));
+  assertTrue(PushSync.isCurrent(p,"test-token","[]",now+86400000L-1));
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now+86400000L));
+  p.edit().putBoolean("pending",true).commit();
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now));
+ }
+ @Test public void registrationRetriesAndUnregistersWithoutNetwork() throws Exception {
+  save(new JSONArray().put(place(1,true)));
+  android.content.SharedPreferences p=PushSync.prefs(context);
+  assertFalse(PushSync.sync(context,()->"test-token",body->false));
+  assertTrue(p.getBoolean("pending",false));
+  assertFalse(p.getBoolean("registered",false));
+  assertTrue(PushSync.sync(context,()->"test-token",body->{
+   assertEquals("test-token",body.getString("token"));
+   assertEquals(1,body.getJSONArray("subscriptions").length());
+   assertFalse(body.getString("device").isEmpty());
+   assertFalse(body.getString("secret").isEmpty());
+   return true;
+  }));
+  assertTrue(p.getBoolean("registered",false));
+  assertFalse(p.getBoolean("pending",true));
+  assertTrue(PushSync.sync(context,()->"test-token",body->{throw new AssertionError("duplicate registration");}));
+  save(new JSONArray());
+  assertTrue(PushSync.sync(context,()->"test-token",body->{
+   assertEquals(0,body.getJSONArray("subscriptions").length());return true;
+  }));
+  assertFalse(p.getBoolean("registered",true));
+  assertFalse(p.getBoolean("pending",true));
+ }
 }
