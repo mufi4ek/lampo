@@ -125,4 +125,17 @@ public class PushSubscriptionTest {
   assertNotNull(jobs.getPendingJob(PushSync.NOW));
   assertNotNull(jobs.getPendingJob(PushSync.PERIODIC));
  }
+ @Test public void registrationFreshnessRejectsPendingChangesExpiryAndClockRollback() {
+  android.content.SharedPreferences p=PushSync.prefs(context);
+  long now=100000000L;
+  p.edit().putString("token","test-token").putString("subscriptions","[]").putLong("updated",now).commit();
+  assertTrue(PushSync.isCurrent(p,"test-token","[]",now));
+  assertFalse(PushSync.isCurrent(p,"other","[]",now));
+  assertFalse(PushSync.isCurrent(p,"test-token","[{}]",now));
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now-1));
+  assertTrue(PushSync.isCurrent(p,"test-token","[]",now+86400000L-1));
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now+86400000L));
+  p.edit().putBoolean("pending",true).commit();
+  assertFalse(PushSync.isCurrent(p,"test-token","[]",now));
+ }
 }
