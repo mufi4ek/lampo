@@ -95,4 +95,33 @@ public class AlertsBoundaryTest {
   assertTrue(Alerts.cache(context).contains("sent_recent"));
   assertTrue(Alerts.cache(context).contains("data_kyiv"));
  }
+ @Test public void notificationDeliveryIsDeduplicatedAndPrivate() throws Exception {
+  String id="kyiv|GPV3.2|Test|before";
+  assertTrue(Alerts.sendOnce(context,id,"event-one","Test title","Test body"));
+  assertFalse(Alerts.sendOnce(context,id,"event-one","Test title","Test body"));
+  android.app.NotificationManager manager=context.getSystemService(android.app.NotificationManager.class);
+  android.app.Notification note=shadowOf(manager).getNotification(id,id.hashCode());
+  assertNotNull(note);
+  assertEquals(android.app.Notification.VISIBILITY_PRIVATE,note.visibility);
+  assertTrue(Alerts.cache(context).contains("sent_event-one"));
+ }
+ @Test public void disabledStatusAndEmptyScheduleCancelJobs() {
+  Alerts.settings(context).edit().putBoolean("ongoing",false).commit();
+  assertEquals(Long.MAX_VALUE,Alerts.status(context));
+  Alerts.scheduleStatusRestore(context);
+  Alerts.configure(context,false);
+  android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+  assertNull(jobs.getPendingJob(Alerts.STATUS_RESTORE));
+  assertNull(jobs.getPendingJob(Alerts.PERIODIC));
+  assertNull(jobs.getPendingJob(Alerts.NOW));
+ }
+ @Test public void invalidPayloadNeverReplacesCachedSchedule() throws Exception {
+  Alerts.cache(context).edit().putString("data_kyiv","{\"marker\":true}").commit();
+  Alerts.accept(context,"kyiv",new JSONObject());
+  assertTrue(Alerts.read(context,"kyiv").getBoolean("marker"));
+  assertFalse(Alerts.valid(new JSONObject(),"kyiv"));
+  assertFalse(Alerts.valid(null,"kyiv"));
+  Alerts.cache(context).edit().putString("data_kyiv","broken").commit();
+  assertEquals(0,Alerts.read(context,"kyiv").length());
+ }
 }
