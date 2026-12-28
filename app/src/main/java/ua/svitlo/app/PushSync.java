@@ -22,7 +22,7 @@ final class PushSync {
   JobScheduler jobs=c.getSystemService(JobScheduler.class);if(jobs==null)return;
   try{
    JSONArray a=subscriptions(c);SharedPreferences p=prefs(c);
-   if(a.length()==0&&!p.getBoolean("registered",false)&&!p.getBoolean("pending",false)){jobs.cancel(PERIODIC);return;}
+   if(a.length()==0&&!p.getBoolean("registered",false)&&!p.getBoolean("pending",false)){jobs.cancel(PERIODIC);jobs.cancel(NOW);return;}
    ComponentName name=new ComponentName(c,PushJob.class);
    if(jobs.getPendingJob(PERIODIC)==null)jobs.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(6*60*60*1000L).setPersisted(true).build());
    if((immediate||!a.toString().equals(p.getString("subscriptions","")))&&jobs.getPendingJob(NOW)==null)jobs.schedule(new JobInfo.Builder(NOW,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
