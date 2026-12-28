@@ -99,6 +99,31 @@ jobs:
             test "$attempt" -lt 3 || exit 1
             sleep $((attempt * 20))
           done
+      - name: Summarize measured coverage
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path('app/build/reports/coverage').rglob('*.xml'))
+          found = False
+          for report in reports:
+              root = ET.parse(report).getroot()
+              if root.tag != 'report':
+                  continue
+              found = True
+              for node in root.findall('counter'):
+                  covered, missed = int(node.get('covered')), int(node.get('missed'))
+                  total = covered + missed
+                  print(f"{node.get('type')}: {covered}/{total} ({100*covered/total if total else 0:.2f}%)")
+              for cls in root.findall('.//class'):
+                  name = cls.get('name', '')
+                  if name.rsplit('/', 1)[-1] in {'Schedule','ScheduleWindow','PowerPlanner','Alerts','PushSync','AddressSearch','ReminderRules','RefreshPolicy132'}:
+                      for node in cls.findall('counter'):
+                          if node.get('type') == 'LINE':
+                              covered, missed = int(node.get('covered')), int(node.get('missed'))
+                              print(f"{name}: LINE {covered}/{covered+missed} ({100*covered/(covered+missed) if covered+missed else 0:.2f}%)")
+          if not found:
+              print('::warning::No JaCoCo XML report found; coverage percentage not verified')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Lampo-unit-test-reports
