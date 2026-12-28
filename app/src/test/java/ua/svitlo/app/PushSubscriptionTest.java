@@ -1,0 +1,87 @@
+package ua.svitlo.app;
+
+import android.app.Application;
+import android.app.NotificationManager;
+import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28, application = Application.class)
+public class PushSubscriptionTest {
+ private Context context;
+ @Before public void setup() {
+  context = RuntimeEnvironment.getApplication();
+  Alerts.settings(context).edit().clear().putString("powerMode150", "normal").commit();
+  Alerts.cache(context).edit().clear().commit();
+  PushSync.prefs(context).edit().clear().commit();
+  shadowOf(context.getSystemService(NotificationManager.class)).setNotificationsEnabled(true);
+ }
+ private JSONObject place(int i, boolean enabled) throws Exception {
+  return new JSONObject().put("region", "kyiv").put("group", "GPV3.2")
+   .put("address", "Test " + i).put("notify", enabled);
+ }
+ private void save(JSONArray places) {
+  assertTrue(Alerts.settings(context).edit().putString("addresses", places.toString()).commit());
+ }
+ @Test public void silentRefreshDoesNotEnableNotifications() throws Exception {
+  save(new JSONArray().put(place(1, false)));
+  JSONObject row = PushSync.subscriptions(context).getJSONObject(0);
+  assertTrue(row.getBoolean("refresh"));
+  for (String key : new String[]{"before","restore","cancel","tomorrow","charge","changes","emergency"})
+   assertFalse(key, row.getBoolean(key));
+  Alerts.settings(context).edit().putString("powerMode150", "economy").commit();
+  assertEquals(0, PushSync.subscriptions(context).length());
+ }
+ @Test public void disabledPermissionNeverEnablesAlerts() throws Exception {
+  save(new JSONArray().put(place(1, true)));
+  shadowOf(context.getSystemService(NotificationManager.class)).setNotificationsEnabled(false);
+  assertFalse(Alerts.allowed(context));
+  JSONObject row = PushSync.subscriptions(context).getJSONObject(0);
+  assertTrue(row.getBoolean("refresh"));
+  assertFalse(row.getBoolean("before"));
+  assertFalse(row.getBoolean("charge"));
+  Alerts.settings(context).edit().putBoolean("fastRevision", false).commit();
+  assertEquals(0, PushSync.subscriptions(context).length());
+ }
+ @Test public void serializesNotificationPreferencesAndBoundsChargeDuration() throws Exception {
+  assertTrue(Alerts.allowed(context));
+  JSONObject p = place(1, true).put("notifyBefore", false).put("notifyRestore", true)
+   .put("chargeDuration", 9999).put("notifyLeads", new JSONArray().put(15).put(5).put(15));
+  save(new JSONArray().put(p));
+  JSONObject row = PushSync.subscriptions(context).getJSONObject(0);
+  assertEquals("kyiv", row.getString("region"));
+  assertEquals("GPV3.2", row.getString("group"));
+  assertFalse(row.getBoolean("before"));
+  assertTrue(row.getBoolean("restore"));
+  assertEquals(720, row.getInt("chargeDuration"));
+  assertEquals("[5,15]", row.getJSONArray("leads").toString());
+  assertFalse(row.has("address"));
+ }
+ @Test public void limitsSubscriptionCountAndSkipsMalformedEntries() throws Exception {
+  JSONArray entries = new JSONArray().put("invalid").put(JSONObject.NULL);
+  for (int i=0; i<30; i++) entries.put(place(i, false));
+  save(entries);
+  assertEquals(25, PushSync.subscriptions(context).length());
+ }
+ @Test public void persistentCredentialsAndDuplicateEventGuard() {
+  String device = PushSync.credential(context, "device");
+  String secret = PushSync.credential(context, "secret");
+  assertEquals(device, PushSync.credential(context, "device"));
+  assertEquals(secret, PushSync.credential(context, "secret"));
+  assertEquals(36, device.length());
+  assertEquals(43, secret.length());
+  String event = Alerts.eventKey("kyiv|GPV3.2|Test", "before", 1000L, 15);
+  assertTrue(Alerts.once(context, event));
+  assertFalse(Alerts.once(context, event));
+  assertTrue(Alerts.once(context, Alerts.eventKey("kyiv|GPV3.2|Test", "before", 1000L, 5)));
+ }
+}
