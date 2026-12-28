@@ -1,0 +1,98 @@
+package ua.svitlo.app;
+
+import android.app.Application;
+import android.app.NotificationManager;
+import android.content.Context;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28, application = Application.class)
+public class AlertsBoundaryTest {
+ private Context context;
+ @Before public void setup() {
+  context=RuntimeEnvironment.getApplication();
+  Alerts.settings(context).edit().clear().commit();
+  Alerts.cache(context).edit().clear().commit();
+  shadowOf(context.getSystemService(NotificationManager.class)).setNotificationsEnabled(true);
+ }
+ @Test public void selectsOnlyEnabledPlacesAndHandlesMalformedPreferences() throws Exception {
+  Alerts.settings(context).edit().putString("addresses","broken").commit();
+  assertTrue(Alerts.active(context).isEmpty());
+  assertNull(Alerts.pinned(context));
+  JSONObject first=new JSONObject().put("notify",false).put("pinned",true).put("address","Test A");
+  JSONObject second=new JSONObject().put("notify",true).put("address","Test B");
+  Alerts.settings(context).edit().putString("addresses",new JSONArray().put("bad").put(first).put(second).toString()).commit();
+  assertEquals(1,Alerts.active(context).size());
+  assertEquals("Test B",Alerts.active(context).get(0).getString("address"));
+  assertEquals("Test A",Alerts.pinned(context).getString("address"));
+ }
+ @Test public void channelsAndPermissionGate() {
+  for(String kind : new String[]{"before","restore","change","emergency","cancel","tomorrow","charge","test","discrepancy","vote"}) {
+   assertEquals(Alerts.CHANNEL+"_"+kind,Alerts.channel("address|"+kind));
+   assertTrue(Alerts.channelAllowed(context,"address|"+kind));
+  }
+  assertEquals(Alerts.CHANNEL+"_before",Alerts.channel("unknown"));
+  NotificationManager manager=context.getSystemService(NotificationManager.class);
+  shadowOf(manager).setNotificationsEnabled(false);
+  assertFalse(Alerts.channelAllowed(context,"address|before"));
+  assertFalse(Alerts.once(context,"permission-denied"));
+  assertFalse(Alerts.cache(context).contains("sent_permission-denied"));
+ }
+ @Test public void operatorNoticeAndLabels() throws Exception {
+  assertEquals("",Alerts.notice(new JSONObject()));
+  JSONObject data=new JSONObject().put("attention",new JSONObject().put("text","  Аварійні відключення  "));
+  assertEquals("Аварійні відключення",Alerts.notice(data));
+  assertTrue(Alerts.emergency(Alerts.notice(data)));
+  assertTrue(Alerts.emergency("ЕКСТРЕНІ графіки не діють"));
+  assertFalse(Alerts.emergency("Планові відключення"));
+  assertFalse(Alerts.emergency("Аварія"));
+  assertEquals(64,Alerts.noticeEvent("example").length());
+  assertNotEquals(Alerts.noticeEvent("example"),Alerts.noticeEvent("other"));
+  JSONObject p=new JSONObject().put("address"," Test ").put("group","GPV3.2");
+  assertEquals("Test · черга 3.2",Alerts.notificationLabel(p));
+  p.put("name"," Home ");
+  assertEquals("Home · черга 3.2",Alerts.notificationLabel(p));
+  assertEquals("Адреса · черга ",Alerts.notificationLabel(new JSONObject()));
+  assertFalse(Alerts.quiet(new JSONObject()));
+  assertTrue(Alerts.quiet(new JSONObject().put("quiet",true).put("quietStart",7).put("quietEnd",7)));
+ }
+ @Test public void schedulePayloadAndPublication() throws Exception {
+  LocalDate day=LocalDate.of(2026,12,28);
+  String stamp=Long.toString(day.atStartOfDay(Schedule.ZONE).toEpochSecond());
+  JSONObject group=new JSONObject().put("1","first").put("2","yes");
+  JSONObject fact=new JSONObject().put("update","28.12.2026 01:30").put("data",
+   new JSONObject().put("invalid",new JSONObject()).put(stamp,new JSONObject().put("GPV3.2",group)));
+  JSONObject data=new JSONObject().put("fact",fact);
+  int[] cells=Alerts.slots(data,day,"GPV3.2");
+  assertEquals(48,cells.length);
+  assertEquals(Schedule.OFF,cells[0]); assertEquals(Schedule.ON,cells[1]);
+  assertEquals(Schedule.ON,cells[2]); assertEquals(Schedule.UNKNOWN,cells[47]);
+  assertArrayEquals(new int[48],Alerts.slots(data,day,"missing"));
+  assertArrayEquals(new int[48],Alerts.slots(data,day.plusDays(1),"GPV3.2"));
+  assertEquals(LocalDateTime.of(2026,12,28,1,30).atZone(Schedule.ZONE).toInstant().toEpochMilli(),Alerts.publication(data));
+  assertEquals(0L,Alerts.publication(new JSONObject()));
+ }
+ @Test public void oldReminderKeysExpireWithoutDeletingOtherCache() {
+  long now=System.currentTimeMillis();
+  Alerts.cache(context).edit().putLong("sent_old",now-5*24*60*60000L)
+   .putLong("sent_recent",now).putString("data_kyiv","{}")
+   .putLong("sent_address|before|123",now).commit();
+  assertTrue(Alerts.legacySent(context,"address","before",123,15));
+  assertFalse(Alerts.legacySent(context,"address","before",123,5));
+  Alerts.clean(context);
+  assertFalse(Alerts.cache(context).contains("sent_old"));
+  assertTrue(Alerts.cache(context).contains("sent_recent"));
+  assertTrue(Alerts.cache(context).contains("data_kyiv"));
+ }
+}
