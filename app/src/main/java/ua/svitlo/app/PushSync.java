@@ -33,7 +33,7 @@ final class PushSync {
   if(a.length()==0&&!p.getBoolean("registered",false)&&!p.getBoolean("pending",false))return true;
   String token=Tasks.await(FirebaseMessaging.getInstance().getToken(),20,TimeUnit.SECONDS);
   String raw=a.toString();
-  if(token.equals(p.getString("token",""))&&raw.equals(p.getString("subscriptions",""))&&System.currentTimeMillis()-p.getLong("updated",0)<24*60*60*1000L)return true;
+  if(isCurrent(p,token,raw,System.currentTimeMillis()))return true;
   JSONObject body=new JSONObject().put("device",credential(c,"device")).put("secret",credential(c,"secret")).put("token",token).put("subscriptions",a);
   HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"push/register").openConnection();
   h.setConnectTimeout(10000);h.setReadTimeout(15000);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
@@ -42,6 +42,10 @@ final class PushSync {
   try{try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}if(h.getResponseCode()!=200)return false;
    p.edit().putBoolean("registered",a.length()>0).putBoolean("pending",false).putString("token",token).putString("subscriptions",raw).putLong("updated",System.currentTimeMillis()).apply();return true;
   }finally{h.disconnect();}
+ }
+ static boolean isCurrent(SharedPreferences p,String token,String raw,long now){
+  long age=now-p.getLong("updated",0);
+  return !p.getBoolean("pending",false)&&token.equals(p.getString("token",""))&&raw.equals(p.getString("subscriptions",""))&&age>=0&&age<24*60*60*1000L;
  }
  static boolean test(Context c,String nonce)throws Exception{
   if(!sync(c)||!prefs(c).getBoolean("registered",false))return false;
