@@ -8,8 +8,11 @@ import java.util.concurrent.TimeUnit;
 
 final class ApiAuth {
  static final String BASE="https://api.lampo.pp.ua/";
+ static boolean trusted(java.net.URL u) {
+  return u!=null&&"https".equalsIgnoreCase(u.getProtocol())&&"api.lampo.pp.ua".equalsIgnoreCase(u.getHost())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);
+ }
  static void apply(Context c,HttpURLConnection h) {
-  if (!h.getURL().toString().startsWith(BASE)) throw new IllegalArgumentException("Unexpected API host");
+  if (!trusted(h.getURL())) throw new IllegalArgumentException("Unexpected API host");
   h.setInstanceFollowRedirects(false);
   String key=Alerts.settings(c).getString("apiToken","");
   if(!key.isEmpty())h.setRequestProperty("Authorization","Bearer "+key);
