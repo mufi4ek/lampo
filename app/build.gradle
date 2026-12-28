@@ -51,3 +51,12 @@ tasks.register('releaseDependencySbom') {
 
 android.sourceSets.main.java.exclude '**/Updates.java'
 android.sourceSets.main.java.srcDir 'src/channel/java'
+
+tasks.withType(Test).configureEach {
+ // Use the canonical Maven Central endpoint for Robolectric SDK downloads.
+ systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+ jacoco {
+  includeNoLocationClasses = true
+  excludes = ['jdk.internal.*']
+ }
+}
