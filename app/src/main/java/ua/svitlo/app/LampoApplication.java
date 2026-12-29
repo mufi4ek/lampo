@@ -9,5 +9,7 @@ public final class LampoApplication extends Application {
   super.onCreate();
   FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
       PlayIntegrityAppCheckProviderFactory.getInstance(), true);
+  new Thread(()->ApiAuth.warmUp(this),"app-check-init").start();
  }
 }
+
