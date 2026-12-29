@@ -122,7 +122,7 @@ jobs:
                               covered, missed = int(node.get('covered')), int(node.get('missed'))
                               print(f"{name}: LINE {covered}/{covered+missed} ({100*covered/(covered+missed) if covered+missed else 0:.2f}%)")
           if not found:
-              print('::warning::No JaCoCo XML report found; coverage percentage not verified')
+              raise SystemExit('No JaCoCo XML report found; coverage percentage not verified')
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -170,7 +170,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='195' versionName='2.0.0-rc2'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk | grep -F 'android.permission.REQUEST_INSTALL_PACKAGES'; then exit 1; fi
+          # Compare both artifacts against the verified build 188 signing identity.
+          expected='13668da5572ccf8ba8d56502f4f9cd3c2cf2333365c6416e29647c92b79a7f46'
+          apk_digest=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}')
+          test "$apk_digest" = "$expected"
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+          aab_digest=$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2); exit}')
+          test "$aab_digest" = "$expected"
+          (cd app/build/outputs/bundle/release && sha256sum app-release.aab > SHA256SUMS)
           test -s app/build/outputs/mapping/release/mapping.txt
           unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E 'BUNDLE-METADATA/.*(proguard.map|debugsymbols)' || true
           cd app/build/outputs/apk/release
@@ -185,7 +192,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-AAB
-          path: app/build/outputs/bundle/release/app-release.aab
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/bundle/release/SHA256SUMS
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
