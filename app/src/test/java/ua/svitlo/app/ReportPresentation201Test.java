@@ -7,7 +7,7 @@ import org.json.JSONObject;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34)
+@Config(sdk=28, application=android.app.Application.class)
 public class ReportPresentation201Test {
  @Test public void missingVotesAreNotZero() throws Exception {
   assertEquals("—",ReportFormatter.voteCount201(null,"on"));
