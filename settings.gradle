@@ -7,9 +7,12 @@ dependencyResolutionManagement {
   // Limit the mirror to the dependency family affected by HTTP 429.
   if (System.getenv('LAMPO_CENTRAL_MIRROR') == '1') {
    maven {
-    name = 'CentralCoroutinesMirror'
+    name = 'CentralLimitedMirror'
     url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
-    content { includeGroup('org.jetbrains.kotlinx') }
+    content {
+     includeGroup('org.jetbrains.kotlinx')
+     includeModule('org.robolectric', 'nativeruntime-dist-compat')
+    }
    }
   }
   mavenCentral()
