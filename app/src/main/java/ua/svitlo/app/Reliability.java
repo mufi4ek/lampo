@@ -39,6 +39,7 @@ final class Reliability {
   return "current";
  }
  static String reason(Throwable e){
+  if(e instanceof ApiAuth.Unavailable)return "auth";
   if(e instanceof HttpError){int n=((HttpError)e).status;return n==401||n==403?"auth":n==429?"limit":n==404?"missing":n>=500?"server":"http";}
   if(e instanceof SocketTimeoutException)return "timeout";
   if(e instanceof UnknownHostException||e instanceof ConnectException||e instanceof NoRouteToHostException)return "network";
@@ -63,6 +64,9 @@ final class Reliability {
   }finally{lock.unlock();}
  }
  private static Result fetchNetwork132(Context c,String region)throws Exception{
+  try{return fetchNetworkOnce203(c,region);}catch(Reliability.HttpError e){if(!ApiAuth.retryGet(e.status))throw e;return fetchNetworkOnce203(c,region);}
+ }
+ private static Result fetchNetworkOnce203(Context c,String region)throws Exception{
   AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);
   HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+region+".json").openConnection();
   try{
@@ -71,7 +75,7 @@ final class Reliability {
    String etag=cached.etag;JSONObject old=cached.data;
    boolean conditional=!etag.isEmpty()&&Alerts.publication(old)>0;
    if(conditional)h.setRequestProperty("If-None-Match",etag);
-   int status=h.getResponseCode();if(status!=200&&status!=304)throw new HttpError(status,h.getHeaderField("Retry-After"));
+   int status=ApiAuth.responseCode(c,h);if(status!=200&&status!=304)throw new HttpError(status,h.getHeaderField("Retry-After"));
    String tag=h.getHeaderField("ETag");
    if(status==304&&!RefreshPolicy132.conditional(conditional,etag,tag))throw new JSONException("Unmatched 304");
    JSONObject d=old;

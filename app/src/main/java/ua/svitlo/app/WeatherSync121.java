@@ -24,6 +24,9 @@ final class WeatherSync121 {
  }
  static String active(Context c){return Alerts.settings(c).getString("weatherActive121","");}
  static JSONObject refresh(Context context,String city,boolean force)throws Exception{
+  try{return refreshOnce203(context,city,force);}catch(Reliability.HttpError e){if(!ApiAuth.retryGet(e.status))throw e;return refreshOnce203(context,city,force);}
+ }
+ static JSONObject refreshOnce203(Context context,String city,boolean force)throws Exception{
   if(!valid(city))throw new IOException("Invalid city");
   LOCK.lockInterruptibly();
   try{
@@ -31,7 +34,7 @@ final class WeatherSync121 {
    HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"weather/"+city).openConnection();
    h.setInstanceFollowRedirects(false);h.setConnectTimeout(8000);h.setReadTimeout(30000);
    try{
-    ApiAuth.apply(context,h);if(h.getResponseCode()!=200)throw new IOException("Weather HTTP "+h.getResponseCode());
+    ApiAuth.apply(context,h);int status=ApiAuth.responseCode(context,h);if(status!=200)throw new Reliability.HttpError(status,h.getHeaderField("Retry-After"));
     JSONObject result;try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[4096];int n;long deadline=android.os.SystemClock.elapsedRealtime()+35000;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||android.os.SystemClock.elapsedRealtime()>deadline||out.size()+n>65536)throw new IOException("Forecast response limit");out.write(buf,0,n);}result=new JSONObject(out.toString("UTF-8"));}
     if(!city.equals(result.optString("city"))||result.optJSONObject("current")==null)throw new IOException("Invalid forecast");
     SharedPreferences.Editor e=Alerts.settings(context).edit().putString("weatherData150_"+city,result.toString()).putLong("weatherReceived121_"+city,System.currentTimeMillis());
