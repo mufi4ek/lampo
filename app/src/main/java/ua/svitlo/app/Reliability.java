@@ -47,7 +47,7 @@ final class Reliability {
   return "unknown";
  }
  static String describe(String s){switch(s){case "auth":return "Авторизація API або Firebase App Check (401/403)";case "limit":return "Забагато запитів (429). Спробуй пізніше.";case "missing":return "Графік або маршрут API відсутній (404)";case "server":return "Сервер тимчасово недоступний (5xx)";case "timeout":return "Перевищено час очікування";case "network":return "Немає мережі або DNS";case "tls":return "Помилка захищеного HTTPS-з'єднання";case "invalid":return "Некоректні або застарілі дані джерела";case "ok":return "API відповідає";default:return "Ще немає успішної перевірки";}}
- static class HttpError extends IOException {final int status;HttpError(int status){super("HTTP "+status);this.status=status;}}
+ static class HttpError extends IOException {final int status;final long retryMillis;HttpError(int status){this(status,null);}HttpError(int status,String retryAfter){super("HTTP "+status);this.status=status;this.retryMillis=status==429?ActionFeedback.retryMillis(retryAfter):0;}}
  static final class Result {final JSONObject data;final long checked;final String etag;Result(JSONObject d,long c,String e){data=d;checked=c;etag=e;}}
  private static final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.locks.ReentrantLock> IN_FLIGHT132=new java.util.concurrent.ConcurrentHashMap<>();
  private static final FetchMemo146 MEMO=new FetchMemo146(4,4L*1024*1024);
@@ -71,7 +71,7 @@ final class Reliability {
    String etag=cached.etag;JSONObject old=cached.data;
    boolean conditional=!etag.isEmpty()&&Alerts.publication(old)>0;
    if(conditional)h.setRequestProperty("If-None-Match",etag);
-   int status=h.getResponseCode();if(status!=200&&status!=304)throw new HttpError(status);
+   int status=h.getResponseCode();if(status!=200&&status!=304)throw new HttpError(status,h.getHeaderField("Retry-After"));
    String tag=h.getHeaderField("ETag");
    if(status==304&&!RefreshPolicy132.conditional(conditional,etag,tag))throw new JSONException("Unmatched 304");
    JSONObject d=old;

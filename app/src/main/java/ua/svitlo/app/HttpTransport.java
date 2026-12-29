@@ -14,7 +14,7 @@ final class HttpTransport {
  static String resolveAddress(Context context,String json)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(LAMPO_API+"/address/resolve").openConnection();try{c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setDoOutput(true);c.setConnectTimeout(7000);c.setReadTimeout(32000);c.setRequestProperty("Content-Type","application/json; charset=UTF-8");c.setRequestProperty("Accept","application/json");ApiAuth.apply(context,c);if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
   byte[] bytes=json.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);
-  try(OutputStream out=c.getOutputStream()){out.write(bytes);}if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream()){return new String(ResponseLimits.read(in,256*1024,32000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8);}}finally{c.disconnect();}
+  try(OutputStream out=c.getOutputStream()){out.write(bytes);}int status=c.getResponseCode();if(status!=200)throw new Reliability.HttpError(status,c.getHeaderField("Retry-After"));try(InputStream in=c.getInputStream()){return new String(ResponseLimits.read(in,256*1024,32000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8);}}finally{c.disconnect();}
  }
  private HttpTransport() {}
 }

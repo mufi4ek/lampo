@@ -72,8 +72,8 @@ final class Alerts {
   if(fresh){
    target=w.target(now);
    body=StatusText183.format(w.state,target,now);
-   detail=body;
-   detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":(w.next==Schedule.ON?"Далі світло є":w.next==Schedule.OFF?"Далі без світла":"Далі можливе відключення")+" · "+ScheduleWindow.range(w.end,w.nextEnd));
+   detail="Зараз · "+StatusRows199.row(w.start,w.end,w.state);
+   detail+="\n"+(w.next==Schedule.UNKNOWN?"Далі невідомо":StatusRows199.row(w.end,w.nextEnd,w.next));
    detail+="\nЗа графіком · "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));
    nextRefresh=Math.min(fetched+Reliability.FRESH+1000,ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000);
    if(target>0)nextRefresh=Math.min(nextRefresh,target+1000);
