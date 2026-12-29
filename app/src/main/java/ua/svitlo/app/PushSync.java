@@ -43,13 +43,21 @@ final class PushSync {
   if(!transport.post(body))return false;
   p.edit().putBoolean("registered",a.length()>0).putBoolean("pending",false).putString("token",token).putString("subscriptions",raw).putLong("updated",System.currentTimeMillis()).apply();return true;
  }
- private static boolean register(Context c,JSONObject body)throws Exception{
-  HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"push/register").openConnection();
-  try{
-   h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(15000);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
-   byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);h.setFixedLengthStreamingMode(bytes.length);
-   try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}return ApiAuth.responseCode(c,h)==200;
-  }finally{h.disconnect();}
+ private static boolean register(Context c,JSONObject body)throws Exception{return postAuthenticated(c,"push/register",body,15000);}
+ private static boolean postAuthenticated(Context c,String path,JSONObject body,int readTimeout)throws Exception{
+  byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+  for(int attempt=0;attempt<2;attempt++){
+   HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+path).openConnection();
+   try{
+    h.setConnectTimeout(10000);h.setReadTimeout(readTimeout);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
+    h.setFixedLengthStreamingMode(bytes.length);
+    try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}
+    int status=ApiAuth.responseCode(c,h);
+    if(attempt==0&&ApiAuth.retryDenied(h,status))continue;
+    return status==200;
+   }finally{h.disconnect();}
+  }
+  return false;
  }
  static boolean isCurrent(SharedPreferences p,String token,String raw,long now){
   long age=now-p.getLong("updated",0);
@@ -58,8 +66,7 @@ final class PushSync {
  static boolean test(Context c,String nonce)throws Exception{
   if(!sync(c)||!prefs(c).getBoolean("registered",false))return false;
   JSONObject body=new JSONObject().put("device",credential(c,"device")).put("secret",credential(c,"secret")).put("nonce",nonce);
-  HttpURLConnection h=(HttpURLConnection)new URL(ApiAuth.BASE+"push/test").openConnection();h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(20000);h.setRequestMethod("POST");h.setDoOutput(true);ApiAuth.apply(c,h);h.setRequestProperty("Content-Type","application/json");
-  byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);h.setFixedLengthStreamingMode(bytes.length);try{try(java.io.OutputStream out=h.getOutputStream()){out.write(bytes);}return ApiAuth.responseCode(c,h)==200;}finally{h.disconnect();}
+  return postAuthenticated(c,"push/test",body,20000);
  }
  private PushSync(){}
 }

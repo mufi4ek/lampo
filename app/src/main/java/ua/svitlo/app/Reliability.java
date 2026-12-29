@@ -39,6 +39,7 @@ final class Reliability {
   return "current";
  }
  static String reason(Throwable e){
+  if(e instanceof ApiAuth.Unavailable)return "auth";
   if(e instanceof HttpError){int n=((HttpError)e).status;return n==401||n==403?"auth":n==429?"limit":n==404?"missing":n>=500?"server":"http";}
   if(e instanceof SocketTimeoutException)return "timeout";
   if(e instanceof UnknownHostException||e instanceof ConnectException||e instanceof NoRouteToHostException)return "network";

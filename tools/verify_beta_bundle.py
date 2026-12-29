@@ -11,10 +11,10 @@ import zipfile
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 NATIVE = re.compile(r"(?:^|/)lib/([^/]+)/[^/]+\.so$")
 
-def check(manifest, config, aab, apk):
+def check(manifest, config, aab, apk, version_code, version_name):
     root = ET.parse(manifest).getroot()
-    expected = {"package": "ua.lampa.app", ANDROID + "versionCode": "202",
-                ANDROID + "versionName": "2.0.0-beta7"}
+    expected = {"package": "ua.lampa.app", ANDROID + "versionCode": str(version_code),
+                ANDROID + "versionName": version_name}
     for key, value in expected.items():
         if root.get(key) != value:
             raise ValueError("Unexpected AAB manifest field: " + key)
@@ -27,8 +27,8 @@ def check(manifest, config, aab, apk):
     app = root.find("application")
     if app is None or app.get(ANDROID + "usesCleartextTraffic") != "false":
         raise ValueError("Cleartext policy missing")
-    report = {"package": expected["package"], "versionCode": 202,
-              "versionName": "2.0.0-beta7", "minSdk": 26, "targetSdk": 36}
+    report = {"package": expected["package"], "versionCode": int(version_code),
+              "versionName": version_name, "minSdk": 26, "targetSdk": 36}
     with zipfile.ZipFile(aab) as bundle, zipfile.ZipFile(apk) as package:
         if bundle.testzip() or package.testzip():
             raise ValueError("Corrupt ZIP entry")
@@ -57,6 +57,6 @@ def check(manifest, config, aab, apk):
     return report
 
 if __name__ == "__main__":
-    output = check(*sys.argv[1:5])
+    output = check(*sys.argv[1:5], int(sys.argv[6]), sys.argv[7])
     Path(sys.argv[5]).write_text(json.dumps(output, indent=2) + "\n")
     print(json.dumps(output, indent=2))

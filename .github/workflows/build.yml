@@ -9,6 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      BETA_VERSION_CODE: '203'
+      BETA_VERSION_NAME: '2.0.0-beta8'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -196,7 +199,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='203' versionName='2.0.0-beta8'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='$BETA_VERSION_CODE' versionName='$BETA_VERSION_NAME'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk | grep -F 'android.permission.REQUEST_INSTALL_PACKAGES'; then exit 1; fi
           # Compare both artifacts against the verified build 188 signing identity.
@@ -225,7 +228,7 @@ jobs:
           java -jar "$bundletool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/lampo-manifest.xml"
           java -jar "$bundletool" dump config --bundle="$aab" > "$RUNNER_TEMP/lampo-bundle-config.txt"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
-          python3 tools/verify_beta_bundle.py "$RUNNER_TEMP/lampo-manifest.xml" "$RUNNER_TEMP/lampo-bundle-config.txt" "$aab" "$apk" app/build/reports/beta-bundle.json
+          python3 tools/verify_beta_bundle.py "$RUNNER_TEMP/lampo-manifest.xml" "$RUNNER_TEMP/lampo-bundle-config.txt" "$aab" "$apk" app/build/reports/beta-bundle.json "$BETA_VERSION_CODE" "$BETA_VERSION_NAME"
           python3 - <<'PY'
           import json, os
           report=json.load(open('app/build/reports/beta-bundle.json'))
