@@ -29,6 +29,15 @@ VALID={"yes","no","maybe","first","second","mfirst","msecond","unknown"}
 GROUP=re.compile(r"GPV[0-9]{1,4}(?:\.[0-9]{1,2})?")
 PAIR=re.compile(r"s[0-3]{2}")
 
+def constrain_groups(data, region, groups):
+    """Do not mix operators or old renumbered groups when switching sources."""
+    allowed={"GPV"+g for g in groups}
+    days=data["fact"]["data"]
+    for day,values in list(days.items()):
+        days[day]={g:h for g,h in values.items() if g in allowed}
+        if not days[day]:del days[day]
+    return data
+
 def convert(region, raw, now):
     _, expected, source=FEEDS[region]
     if region=="chernivtsi-oe":

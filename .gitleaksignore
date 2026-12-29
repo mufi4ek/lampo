@@ -1,0 +1,3 @@
+# Firebase Android client API identifier; not a service account credential.
+# Cloud API restrictions still require owner verification.
+/repo/app/google-services.json:gcp-api-key:18

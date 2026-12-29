@@ -49,6 +49,20 @@ def normalize(region, schedules, source, now):
             "attention":{"text":"\n".join(notes)[:2400]} if notes else None,
             "lastUpdateStatus":{"status":"parsed","ok":True}}
 
+def observation_stamp(candidate,previous,now):
+    """Only for a successfully parsed current operator response without a publication time.
+    Keep a stable first-observed timestamp for identical content, not a fake operator publication.
+    """
+    if timestamp(candidate) or not has_today(candidate,now):return candidate
+    candidate["publicationKind"]="observed"
+    same=bool(previous and previous.get("publicationKind")=="observed"
+        and previous.get("source")==candidate.get("source")
+        and previous.get("fact",{}).get("data")==candidate["fact"]["data"]
+        and previous.get("attention")==candidate.get("attention")
+        and 0<timestamp(previous)<=now.timestamp()+300)
+    candidate["fact"]["update"]=previous["fact"]["update"] if same else now.strftime(STAMP)
+    return candidate
+
 def has_today(data, now):
     return any(datetime.fromtimestamp(int(k),KYIV).date()==now.date()
                for k in data["fact"]["data"])

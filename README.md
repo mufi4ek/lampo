@@ -1,12 +1,12 @@
-# Лампо / Lampo
+# ЛампоСвіт / LampoSvit
 
-Неофіційний Android-застосунок для графіків відключень електроенергії. Android 8+, темна тема, збережені адреси та підчерги, локальний кеш і окремі мітки часу оновлення оператора та телефону.
+Неофіційний застосунок графіків відключень. Android 8+; iOS через окрему PWA. Графік не гарантує фактичної наявності світла.
 
-Джерела: [outage-data-ua](https://github.com/uapowerguardkit/outage-data-ua) та серверний збирач на основі [Ukraine Energy Monitor](https://github.com/fastiuk/ukraine-energy-monitor). Доступність графіків і пошуку адрес залежить від оператора та налаштованого сервера. Графік не гарантує фактичної наявності світла.
+Поточна гілка розробки: Android 2.0.0-beta7 (202), кандидат, не публічний реліз. APK: [Actions](https://github.com/mufi4ek/lampo/actions). Підписані збірки потребують перевірки версії, сертифіката та тестів на пристроях. PWA у цьому репозиторії є прототипом, НЕ для розгортання замість робочої PWA.
 
-APK: [Actions](https://github.com/mufi4ek/lampo/actions) → Build Android APK → Artifacts → Lampo-APK. Передрелізна розробка; роботу на реальному телефоні та сервері потрібно перевірити.
+Джерела: [outage-data-ua](https://github.com/uapowerguardkit/outage-data-ua), [Ukraine Energy Monitor](https://github.com/fastiuk/ukraine-energy-monitor). Доступність залежить від оператора.
 
+[Критерії бета-релізу](docs/PLAY-BETA-202.md) · [Тестування](docs/TESTING.md) · [Безпека](SECURITY.md) · [Відновлення](docs/RECOVERY.md)
 
 ## License
-
 Proprietary, source available for viewing only. All rights reserved by mufidev (ЛампоСвіт). See [LICENSE](LICENSE). Third-party terms and mandatory legal rights remain applicable.

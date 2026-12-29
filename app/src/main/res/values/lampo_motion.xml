@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="LampoSheetAnimation">
+    <item name="android:windowEnterAnimation">@anim/lampo_sheet_enter</item>
+    <item name="android:windowExitAnimation">@anim/lampo_sheet_exit</item>
+  </style>
+</resources>

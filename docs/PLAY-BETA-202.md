@@ -1,0 +1,2 @@
+# Android 2.0.0-beta7 (202) — closed testing candidate
+Supersedes beta6 (201) with the previous compact community voting appearance, neutral tiles, inline icon/count, selected state outline and plain details/history links. Retains confirmed-vote expiry, explicit Change action, stable card position, unknown count handling, and conditional cancellation. No server changes or new permissions. Follow PLAY-BETA-201.md device verification and closed testing guidance using version 202. No production release, main merge or VPS changes.

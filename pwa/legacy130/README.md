@@ -1,0 +1,7 @@
+# iOS PWA build 153 — release handoff
+
+The owner supplied LampoSvit-iOS-1.5.3-build130.zip. This is the canonical iOS PWA, not the minimal prototype in pwa/. The original archive is not in this repository. A separate tested upgrade ZIP LampoSvit-iOS-1.7.1-build153.zip was prepared from that exact archive; the full package is not attached to GitHub. This directory records the new shared comparison implementation and CI test only.
+
+The iOS package preserves /app/ scope, manifest ID, IndexedDB, Web Push endpoints, address/settings storage, existing assets and immutable releases/130. It adds releases/153, regenerates SHA-256 and updates the existing installer to accept exact build 130, preserve prior assets and reject unknown baselines. Local foreground change notices match Android ScheduleChanges150; stale fetches invalidate confirmation without deleting schedules; publication timestamp fallback reads fact.update and checked timestamp header when available. Seven local test scripts passed (Node and Chromium), plus temporary installation and idempotence. No physical iPhone or live proxy testing. The existing Web Push sender was not modified.
+
+Do not deploy the build 152 prototype over the existing PWA. Import the canonical full source/package before further unified web releases. API stays 1.6.4; Android build 153 version 1.7.1 is a synchronized version/CI milestone, not a new Android user feature. Pending: cross-device sync, authenticated web push backend validation, parity of automatic address selection where feasible, and end-to-end deployment checks.
