@@ -624,19 +624,32 @@ public class MainActivity extends Activity {
  private final RenderNavigationState renderNavigation=new RenderNavigationState();
  private final SchedulePanelState schedulePanelState=new SchedulePanelState();
  void dailyCard167(LocalDate day,int[] all,String freshness){
-  String key=region+"|"+group+"|"+day;
-  schedulePanelState.resetFor(key);
-  boolean today=!schedulePanelState.isTomorrow();
-  LocalDate date=today?day:day.plusDays(1);
-  int[] values=Arrays.copyOfRange(all,today?0:48,today?48:96);
+  schedulePanelState.resetFor(region+"|"+group+"|"+day);
   LinearLayout card=panel();card.setPadding(dp(14),dp(12),dp(14),dp(12));
   LinearLayout heading=row(),titles=column();
-  add(titles,text("Графік відключень",19,TEXT,true),0);add(titles,text(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))),12,DIM,false),2);weighted(heading,titles,0);
+  add(titles,text("Графік відключень",19,TEXT,true),0);
+  TextView dateLabel=text("",12,DIM,false);add(titles,dateLabel,2);weighted(heading,titles,0);
   liveReload=text(busy&&showRefreshProgress?"Оновлення…":"Оновити ↻",13,AMBER,true);liveReload.setGravity(Gravity.CENTER);liveReload.setMinHeight(dp(48));liveReload.setMinWidth(dp(90));liveReload.setOnClickListener(v->refresh(true,false));heading.addView(liveReload,new LinearLayout.LayoutParams(-2,-2));add(card,heading,0);
-  LinearLayout tabs=row();for(int i=0;i<2;i++){final boolean tomorrow=i==1;boolean selectedDay=tomorrow==schedulePanelState.isTomorrow();TextView button=text(tomorrow?"Завтра":"Сьогодні",14,selectedDay?AMBER:DIM,true);button.setGravity(Gravity.CENTER);button.setMinimumHeight(dp(48));button.setBackground(shape(selectedDay?surface(0xff45402d):surface(0xff292b32),12));button.setSelected(selectedDay);button.setFocusable(true);button.setOnClickListener(v->{if(schedulePanelState.selectDay(tomorrow)){render();}});weighted(tabs,button,i==0?0:6);}add(card,tabs,8);
+  LinearLayout tabs=row(),dayContent=column();
+  TextView[] buttons=new TextView[2];
+  Runnable updateTabs=()->{for(int i=0;i<2;i++){boolean active=(i==1)==schedulePanelState.isTomorrow();TextView button=buttons[i];button.setTextColor(fg(active?AMBER:DIM));button.setBackground(shape(active?surface(0xff45402d):surface(0xff292b32),12));button.setSelected(active);}};
+  for(int i=0;i<2;i++){final boolean tomorrow=i==1;TextView button=text(tomorrow?"Завтра":"Сьогодні",14,DIM,true);buttons[i]=button;button.setGravity(Gravity.CENTER);button.setMinimumHeight(dp(48));button.setFocusable(true);
+   button.setOnClickListener(v->{if(!schedulePanelState.selectDay(tomorrow))return;updateTabs.run();drawDailySchedule(dayContent,dateLabel,day,all,freshness);Motion.wire(dayContent);Motion.scheduleDay(dayContent,tomorrow);});
+   weighted(tabs,button,i==0?0:6);
+  }
+  updateTabs.run();add(card,tabs,8);
+  add(card,dayContent,0);drawDailySchedule(dayContent,dateLabel,day,all,freshness);
+  add(root,card,12);
+ }
+ private void drawDailySchedule(LinearLayout card,TextView dateLabel,LocalDate day,int[] all,String freshness){
+  card.removeAllViews();
+  boolean today=!schedulePanelState.isTomorrow();
+  LocalDate date=today?day:day.plusDays(1);
+  dateLabel.setText(date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("uk","UA"))));
+  int[] values=Arrays.copyOfRange(all,today?0:48,today?48:96);
   boolean suspended=Reliability.suspended(data);
   if(suspended)add(card,text("Оператор призупинив графіки · лише планові дані",12,AMBER,true),5);else if(Reliability.unverified131(this,freshness)&&ScheduleWindow.hasData(values))add(card,text("! Не оновлено",11,AMBER,false),4);
-  if(!ScheduleWindow.hasData(values)){add(card,text(today?"Графік недоступний":"Графік на завтра ще недоступний",14,DIM,false),12);add(root,card,12);return;}
+  if(!ScheduleWindow.hasData(values)){add(card,text(today?"Графік недоступний":"Графік на завтра ще недоступний",14,DIM,false),12);return;}
   int[] previous=HistoryStore.previous(this,region,group,date,values);
   List<int[]> changes=DailySchedule167.changes(previous,values);
   if(!changes.isEmpty()){
@@ -656,7 +669,6 @@ public class MainActivity extends Activity {
   int on=ScheduleWindow.count(values,Schedule.ON),off=ScheduleWindow.count(values,Schedule.OFF),maybe=ScheduleWindow.count(values,Schedule.MAYBE),unknown=ScheduleWindow.count(values,Schedule.UNKNOWN);
   LinearLayout totals=row();weighted(totals,scheduleTotal("Зі світлом",on,Schedule.ON),0);weighted(totals,scheduleTotal("Без світла",off,Schedule.OFF),8);add(card,totals,10);
   if(maybe+unknown>0)add(card,text((maybe>0?"Можливе: "+hoursLabel(maybe):"")+(maybe>0&&unknown>0?" · ":"")+(unknown>0?"Невідомо: "+hoursLabel(unknown):""),12,DIM,false),6);
-  add(root,card,12);
  }
  private int scheduleInk(int state){return theme.scheduleInk(state);}
  private LinearLayout scheduleTotal(String label,int halves,int state){LinearLayout tile=column();tile.setPadding(dp(10),dp(8),dp(10),dp(8));tile.setBackground(shape(tint(state),12));add(tile,text(label,11,DIM,false),0);add(tile,text(hoursLabel(halves),17,color(state),true),3);return tile;}

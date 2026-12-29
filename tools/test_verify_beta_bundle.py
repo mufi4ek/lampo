@@ -10,7 +10,7 @@ class BundleTest(unittest.TestCase):
             folder = Path(folder)
             manifest = folder / "manifest.xml"
             text = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
-                    'package="ua.lampa.app" android:versionCode="196" android:versionName="2.0.0-beta1">'
+                    'package="ua.lampa.app" android:versionCode="197" android:versionName="2.0.0-beta2">'
                     '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>'
                     '<application android:usesCleartextTraffic="false"/></manifest>')
             manifest.write_text(text)
@@ -23,7 +23,7 @@ class BundleTest(unittest.TestCase):
             report = check(manifest, config, bundle, apk)
             self.assertEqual(report["aab_native_libraries"], [])
             self.assertEqual(report["apk_native_libraries"], [])
-            manifest.write_text(text.replace('versionCode="196"', 'versionCode="195"'))
+            manifest.write_text(text.replace('versionCode="197"', 'versionCode="196"'))
             with self.assertRaises(ValueError):
                 check(manifest, config, bundle, apk)
             manifest.write_text(text)
