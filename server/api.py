@@ -28,6 +28,7 @@ from regional_cache import RegionalCache
 from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
+from source_policy200 import complete_operator_day
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -76,7 +77,8 @@ async def refresh(session,region,op,monitor=None):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
         if monitor:monitor.finish(region,key,ok,code,publication)
-    if region in FEEDS and SOURCE_BREAKER.allowed(region,"mirror"):
+    async def mirror():
+        if region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
         start("mirror")
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
@@ -88,8 +90,9 @@ async def refresh(session,region,op,monitor=None):
             SOURCE_BREAKER.failure(region,"mirror")
             finish("mirror",False,error_code(exc))
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
+    if region in DTEK:await mirror()
     # Keep same-operator fallbacks and never overwrite a newer cache.
-    if region not in ("crimea","sevastopol") and (region in ("mykolaiv-oe","khmelnytskyi-oe") or not candidates):
+    if region not in ("crimea","sevastopol") and (region not in DTEK or not candidates):
         for i,src in enumerate(op.sources):
             if isinstance(src,AddressSource):continue
             key="operator:"+str(i)
@@ -111,6 +114,12 @@ async def refresh(session,region,op,monitor=None):
                 SOURCE_BREAKER.failure(region,key)
                 finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
+    # For non-DTEK regions, keep a mirror as fallback until the direct source covers every configured group today.
+    if region not in DTEK and not any(complete_operator_day(d,op.groups,now,previous) for d in candidates):
+        await mirror()
+        # A usable fallback is better than a newly incomplete direct feed.
+        if any(d.get('sourceKind') in ('public-mirror','dtek-mirror') for d in candidates):
+            candidates=[d for d in candidates if d.get('sourceKind') in ('public-mirror','dtek-mirror')]
     for data in sorted(candidates,key=timestamp,reverse=True):
         if not candidate_error(data,previous,now):
             data["checkedAt"]=int(now_kyiv().timestamp())

@@ -39,6 +39,17 @@ class Push085Tests(unittest.TestCase):
         uncertain=data("1"*24+"0"*4+"1"*20)
         self.assertNotIn("cancel",[x[0] for x in events(uncertain,old,prefs(cancel=True),NOW)])
         self.assertNotIn("tomorrow",[x[0] for x in events(updated,updated,prefs(tomorrow=True),NOW)])
+    def test_cancel_preference_and_tomorrow_details(self):
+        previous=data("1"*24+"2"*4+"1"*20)
+        current=data("1"*48,"1"*28+"2"*4+"1"*16)
+        result=list(events(current,previous,prefs(changes=True,cancel=False,tomorrow=True),NOW))
+        self.assertFalse(any(x[0] in ("change","cancel") for x in result))
+        note=next(x for x in result if x[0]=="tomorrow")
+        self.assertIn("Зі світлом: 22 год",note[3])
+        self.assertIn("Без світла: 2 год",note[3])
+        self.assertIn("14:00–16:00",note[3])
+        result=list(events(current,previous,prefs(changes=False,cancel=True),NOW))
+        self.assertIn("Більше світла на 2 год",next(x[3] for x in result if x[0]=="cancel"))
     def test_stale_suspended(self):
         d=data("1"*22+"2"*6+"1"*20)
         d["checkedAt"]-=1900
@@ -117,7 +128,7 @@ class PushOutboxTests(unittest.IsolatedAsyncioTestCase):
         self.push.send=AsyncMock(return_value=False)
         with self.push.db:
             self.push.db.execute("INSERT INTO devices VALUES(?,?,?,?)",
-                ("device","token",json.dumps([{**prefs(changes=True),"before":False}]),int(NOW.timestamp())))
+                ("device","token",json.dumps([{**prefs(changes=True,cancel=True),"before":False}]),int(NOW.timestamp())))
             self.push.db.execute("INSERT INTO snapshots VALUES(?,?)",("kyiv-region",json.dumps(self.previous)))
 
     def pending(self):

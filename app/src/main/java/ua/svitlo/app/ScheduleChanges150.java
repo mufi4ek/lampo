@@ -57,6 +57,21 @@ final class ScheduleChanges150 {
   if(!delta.isEmpty()){body+="\n"+delta;details+="\n"+delta;}
   return new Change(count==1?titles.get(0):GENERIC,body,details,count);
  }
+ static boolean cancellationOnly(List<Change> changes){
+  if(changes.isEmpty())return false;
+  for(Change c:changes)if(!"Відключення скасовано".equals(c.title))return false;
+  return true;
+ }
+ static String daySummary(int[] cells){
+  if(cells.length!=48)throw new IllegalArgumentException();
+  int on=0,off=0,maybe=0,unknown=0;for(int c:cells){if(c==Schedule.ON)on++;else if(c==Schedule.OFF)off++;else if(c==Schedule.MAYBE)maybe++;else unknown++;}
+  String result="Зі світлом: "+duration(on*30)+" · Без світла: "+duration(off*30);
+  if(maybe>0)result+="\nМожливі відключення: "+duration(maybe*30);
+  if(unknown>0)result+="\nНевідомо: "+duration(unknown*30);
+  List<int[]> outages=runs(cells,0,48);
+  if(!outages.isEmpty())result+="\nБез світла: "+ranges(outages.subList(0,Math.min(3,outages.size())))+(outages.size()>3?" · ще "+(outages.size()-3):"");
+  return result;
+ }
  static String describe(int[] a,int[] b,int from){Change c=compare(a,b,from);return c==null?"":c.details;}
  private ScheduleChanges150(){}
 }

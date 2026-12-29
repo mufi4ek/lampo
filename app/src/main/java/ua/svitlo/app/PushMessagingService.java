@@ -16,6 +16,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
   switch(kind){case "before":setting="notifyBefore";break;case "restore":setting="notifyRestore";defaultEnabled=false;break;case "change":setting="notifyChanges";break;case "emergency":setting="notifyEmergency";break;case "cancel":setting="notifyCancel";break;case "tomorrow":setting="notifyTomorrow";break;case "charge":setting="notifyCharge";break;default:return;}
   for(JSONObject p:Alerts.active(this)){
    if(Alerts.quiet(p)||!region.equals(p.optString("region"))||!group.equals(p.optString("group"))||!p.optBoolean(setting,defaultEnabled))continue;
+   boolean cancellation="change".equals(kind)&&"Відключення скасовано".equals(title);if(cancellation&&!p.optBoolean("notifyCancel",true))continue;
    String id=Alerts.key(p);
    if(kind.equals("before")||kind.equals("restore")||kind.equals("charge")){
     if(Reliability.suspended(AddressSchedules.read(this,region).data))continue;
@@ -27,7 +28,7 @@ public final class PushMessagingService extends FirebaseMessagingService {
      Alerts.reminder(this,p,kind,at,due);
     }catch(NumberFormatException ignored){}continue;
    }
-   Alerts.sendOnce(this,id+"|"+kind,id+"|"+kind+"|"+event,title,Alerts.notificationLabel(p)+"\n"+body);
+   Alerts.sendOnce(this,id+"|"+(cancellation?"cancel":kind),id+"|"+kind+"|"+event,title,Alerts.notificationLabel(p)+"\n"+body);
   }
  }
 }

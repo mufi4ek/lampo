@@ -19,5 +19,12 @@ public final class ScheduleChanges150Test {
   ScheduleChanges150.Change multi=ScheduleChanges150.compare(cells(0,0),b,0);
   assert multi.count==5&&multi.title.equals(ScheduleChanges150.GENERIC)&&multi.body.contains("І ще змін: 2");
   assert !multi.body.contains("Плановий час без світла");
+  assert ScheduleChanges150.cancellationOnly(Arrays.asList(ScheduleChanges150.compare(a,cells(0,0),0)));
+  assert !ScheduleChanges150.cancellationOnly(Arrays.asList(multi));
+  String summary=ScheduleChanges150.daySummary(cells(28,32));
+  assert summary.contains("Зі світлом: 22 год")&&summary.contains("Без світла: 2 год")&&summary.contains("14:00–16:00");
+  int[] partial=cells(0,0);partial[0]=Schedule.UNKNOWN;partial[1]=Schedule.MAYBE;
+  assert ScheduleChanges150.daySummary(partial).contains("Невідомо: 30 хв");
+  assert ScheduleChanges150.daySummary(partial).contains("Можливі відключення: 30 хв");
  }
 }
