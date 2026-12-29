@@ -30,15 +30,15 @@ final class ApiAuth {
    long now=SystemClock.elapsedRealtime();
    if(!retry.canAttempt(now))return "";
    boolean force=retry.takeForce(now);
-   String status="empty";
+   String status="empty", detail="";
    for(int attempt=0;attempt<2;attempt++){
     try {
      String value=Tasks.await(FirebaseAppCheck.getInstance().getAppCheckToken(force),30,TimeUnit.SECONDS).getToken();
      if(value!=null&&!value.isEmpty()){retry.succeeded();diagnostic(c,"ready");return value;}
-     status="empty";
+     status="empty";detail="SDK returned no token";
     }catch(InterruptedException e){Thread.currentThread().interrupt();diagnostic(c,"interrupted");return "";}
-    catch(Exception e){Throwable cause=e.getCause();status=e instanceof java.util.concurrent.TimeoutException?"timeout":classify(cause==null?e:cause);}
-    diagnostic(c,status);
+    catch(Exception e){AppCheckDiagnostic204 result=AppCheckDiagnostic204.from(e);status=result.status;detail=result.detail;}
+    diagnostic(c,status,detail);
     // Retry a transient completed SDK failure once; never start another request after a timeout,
     // explicit attestation rejection or Firebase throttling.
     if(attempt!=0||!AppCheckRetry203.transientFailure(status))break;
@@ -49,15 +49,6 @@ final class ApiAuth {
   }
  }
  static final class Unavailable extends IOException {Unavailable(){super("Firebase App Check unavailable");}}
- private static String classify(Throwable e){
-  String message=String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
-  if(message.contains("too many attempts")||message.contains("429"))return "rate_limited";
-  if(message.contains("app not registered")||message.contains("app not found"))return "app_not_registered";
-  if(message.contains("attestation failed")||message.contains("403"))return "attestation_rejected";
-  if(message.contains("network")||message.contains("timeout"))return "network_or_timeout";
-  if(message.contains("play store")||message.contains("play integrity"))return "play_integrity";
-  return e.getClass().getSimpleName();
- }
  static void warmUp(Context c){token(c);}
  static int responseCode(Context c,HttpURLConnection h)throws IOException{
   int code=h.getResponseCode();
@@ -78,11 +69,36 @@ final class ApiAuth {
    return AppCheckRetry203.preHandlerDenial(code,new org.json.JSONObject(json).optString("error"));
   }catch(Exception ignored){return false;}
  }
- private static void diagnostic(Context c,String status){Alerts.settings(c).edit().putString("appCheckStatus203",status).putLong("appCheckAt203",System.currentTimeMillis()).apply();}
+ private static void diagnostic(Context c,String status){diagnostic(c,status,"");}
+ private static void diagnostic(Context c,String status,String detail){
+  Alerts.settings(c).edit().putString("appCheckStatus203",status).putString("appCheckDetail204",detail).putLong("appCheckAt203",System.currentTimeMillis()).apply();
+  if(!detail.isEmpty())android.util.Log.w("LampoAppCheck",status+" · "+detail);
+ }
+ @SuppressWarnings("deprecation")
+ private static String signingFingerprint(Context c){
+  try{
+   android.content.pm.PackageManager pm=c.getPackageManager();
+   android.content.pm.Signature[] signatures;
+   if(android.os.Build.VERSION.SDK_INT>=28){
+    android.content.pm.PackageInfo info=pm.getPackageInfo(c.getPackageName(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+    signatures=info.signingInfo==null?null:info.signingInfo.getApkContentsSigners();
+   }else signatures=pm.getPackageInfo(c.getPackageName(),android.content.pm.PackageManager.GET_SIGNATURES).signatures;
+   if(signatures==null||signatures.length==0)return "—";
+   StringBuilder out=new StringBuilder();
+   for(android.content.pm.Signature signature:signatures){
+    if(out.length()>0)out.append("\n");
+    byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(signature.toByteArray());
+    for(int i=0;i<digest.length;i++){if(i>0)out.append(':');out.append(String.format(java.util.Locale.ROOT,"%02X",digest[i]&255));}
+   }
+   return out.toString();
+  }catch(Exception e){return "—";}
+ }
  static String diagnostic(Context c){
   android.content.SharedPreferences p=Alerts.settings(c);
   String installer;try{installer=c.getPackageManager().getInstallerPackageName(c.getPackageName());}catch(Exception e){installer=null;}
-  return "App Check: "+p.getString("appCheckStatus203","очікування")+" · HTTP: "+(p.contains("appCheckHttp203")?p.getInt("appCheckHttp203",0):"—")+" · "+("com.android.vending".equals(installer)?"Google Play":"інше джерело");
+  String detail=p.getString("appCheckDetail204","");
+  return "App Check: "+p.getString("appCheckStatus203","очікування")+" · HTTP: "+(p.contains("appCheckHttp203")?p.getInt("appCheckHttp203",0):"—")+" · "+("com.android.vending".equals(installer)?"Google Play":"інше джерело")
+   +(detail.isEmpty()?"":"\nДіагностика: "+detail)+"\nSHA-256: "+signingFingerprint(c);
  }
  private ApiAuth(){}
 }
