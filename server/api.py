@@ -24,7 +24,8 @@ from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
-from regional_cache import RegionalCache
+from regional_cache import RegionalCache, Entry
+from emergency_notice import effective, notice_path
 from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
@@ -44,7 +45,8 @@ def path_for(region):
     return CACHE / (region+".json")
 
 def read(region):
-    return REGIONAL_CACHE.read(region)
+    normal=REGIONAL_CACHE.read(region)
+    return effective(CACHE,region,normal,now_kyiv()) or normal
 
 def store(region,data):
     raw=json.dumps(data,ensure_ascii=False,separators=(",",":"))
@@ -73,7 +75,7 @@ def candidate_error(data,previous,now):
 
 async def refresh(session,region,op,monitor=None):
     now=now_kyiv()
-    previous=read(region)
+    previous=REGIONAL_CACHE.read(region)
     candidates=[]
     def start(key):
         if monitor:monitor.start(region,key)
@@ -190,7 +192,8 @@ async def schedule(request):
     region=request.match_info["region"]
     if region not in OPS:
         return reply({"error":"Невідомий регіон"},404)
-    wire=REGIONAL_CACHE.wire(region)
+    manual=effective(CACHE,region,REGIONAL_CACHE.read(region),now_kyiv()) if notice_path(CACHE,region).is_file() else None
+    wire=Entry((0,0,0,0,0),manual).wire() if manual is not None else REGIONAL_CACHE.wire(region)
     if wire is None:
         return reply({"error":"Графік ще недоступний"},503)
     raw,etag,checked=wire
