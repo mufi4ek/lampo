@@ -1,0 +1,78 @@
+import unittest
+import json
+import tempfile
+from datetime import datetime,timedelta
+from pathlib import Path
+from urllib.robotparser import RobotFileParser
+from normalize import KYIV,STAMP
+from data_engine import *
+from regional_cache import RegionalCache
+
+NOW=datetime(2026,12,30,0,30,tzinfo=KYIV)
+DAY=day_key(NOW.date())
+TOMORROW=day_key(NOW.date()+timedelta(days=1))
+GROUPS=("5.1","5.2")
+def slot(start,end,kind):return {"start":start,"end":end,"type":kind}
+def dtek(days):return '<script>DisconSchedule.fact = '+json.dumps({"update":NOW.strftime(STAMP),"data":days})+';</script>'
+def row(v="yes"):return {str(h):v for h in range(1,25)}
+def yasno(item,status="ScheduleApplies",date=NOW):
+    return {"today":{"date":date.isoformat(),"status":status,"slots":item},"updatedOn":NOW.isoformat()}
+class EngineTests(unittest.TestCase):
+    def test_kyiv_region_two_days(self):
+        data=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row("first")},TOMORROW:{"GPV5.2":row("second")}}),GROUPS,NOW)
+        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["1"],"s21")
+        self.assertEqual(data["fact"]["data"][TOMORROW]["GPV5.2"]["1"],"s12")
+        self.assertEqual(data["sourceOrigin"],"official")
+    def test_yesterday_never_today(self):
+        with self.assertRaises(SourceRejected):parse_dtek("kyiv-region",dtek({day_key(NOW.date()-timedelta(days=1)):{"GPV5.1":row()}}),GROUPS,NOW)
+    def test_cek_isolated(self):
+        data=parse_dtek("cek",dtek({DAY:{"GPV5.1":row("yes"),"GPV1005.1":row("no")}}),GROUPS,NOW)
+        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["1"],"s22")
+    def test_yasno_explicit_coverage(self):
+        data=parse_yasno("kyiv",{"5.1":yasno([slot(0,60,"Definite"),slot(60,90,"NotPlanned")])},GROUPS,NOW)
+        h=data["fact"]["data"][DAY]["GPV5.1"]
+        self.assertEqual((h["1"],h["2"],h["3"]),("s22","s10","s00"))
+    def test_invalid_intervals(self):
+        with self.assertRaises(SourceRejected):minute_slots([slot(0,60,"NotPlanned"),slot(30,90,"Definite")])
+        with self.assertRaises(SourceRejected):minute_slots([slot(0,1441,"Definite")])
+    def test_no_outages_and_emergency(self):
+        data=parse_yasno("kyiv",{"5.1":yasno([],"NoOutages"),"5.2":yasno([],"EmergencyShutdowns")},GROUPS,NOW)
+        self.assertIsNone(data["attention"])
+        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["24"],"s11")
+        data=parse_yasno("kyiv",{g:yasno([],"EmergencyShutdowns") for g in GROUPS},GROUPS,NOW)
+        self.assertIn("не діють",data["attention"]["text"])
+        self.assertEqual(rank_candidates([data],GROUPS,NOW,None),[data])
+    def test_preserve_known_and_prefer_official(self):
+        complete=parse_dtek("kyiv-region",dtek({DAY:{f"GPV{g}":row() for g in GROUPS}}),GROUPS,NOW)
+        partial=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row()}}),GROUPS,NOW)
+        mirror={**complete,"sourceKind":"dtek-mirror","sourceOrigin":"third-party-mirror"}
+        self.assertEqual(rank_candidates([partial,mirror,complete],GROUPS,NOW,None)[0],complete)
+        self.assertEqual(rank_candidates([partial],GROUPS,NOW,complete),[])
+        self.assertEqual(rank_candidates([partial,mirror],GROUPS,NOW,None)[0],mirror)
+    def test_beta9_wire_only_legacy_enum(self):
+        data=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row()}}),GROUPS,NOW)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp,"kyiv-region.json").write_text(json.dumps(data))
+            cache=RegionalCache(tmp)
+            self.assertEqual(cache.read("kyiv-region")["sourceKind"],"operator")
+            wire=json.loads(cache.wire("kyiv-region")[0])
+            self.assertEqual(wire["sourceKind"],"dtek-mirror")
+            self.assertEqual(wire["sourceOrigin"],"official")
+    def test_public_endpoints(self):
+        self.assertEqual(sources("kyiv-region")[0][0],"engine:dtek")
+        self.assertEqual(sources("kyiv")[0][0],"engine:yasno")
+        self.assertFalse(sources("crimea"))
+class RobotsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_policy_denial_and_unavailable(self):
+        from unittest.mock import patch,AsyncMock
+        url=sources("kyiv-region")[0][2]
+        ROBOTS.clear()
+        with patch("data_engine.read_bounded",AsyncMock(return_value="User-agent: *\nDisallow: /ua/shutdowns")):
+            self.assertFalse(await permitted(None,url))
+        ROBOTS.clear()
+        with patch("data_engine.read_bounded",AsyncMock(return_value="<html>blocked</html>")):
+            self.assertFalse(await permitted(None,url))
+        ROBOTS.clear()
+        with patch("data_engine.read_bounded",AsyncMock(return_value="User-agent: *\nDisallow:")):
+            self.assertTrue(await permitted(None,url))
+        ROBOTS.clear()

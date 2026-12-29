@@ -29,6 +29,8 @@ def authorized(header,secret):
 
 def error_code(exc):
     # Never expose exception messages: URLs or provider payloads may contain secrets.
+    from data_engine import SourceRejected
+    if isinstance(exc,SourceRejected):return exc.code
     name=type(exc).__name__
     status=getattr(exc,"status",None)
     if isinstance(status,int) and 400<=status<=599:return "HTTP "+str(status)
@@ -122,9 +124,11 @@ def configuration(ops,feeds,address_type,poll):
     result=[]
     for r,op in ops.items():
         enabled=r in feeds or (op.available and not op.by_address)
-        sources=[("mirror",feeds[r][2])] if r in feeds else []
+        from data_engine import sources as direct_sources, regional_provider
+        sources=[(key,name) for key,name,_ in direct_sources(r)]
         if r not in ("crimea","sevastopol"):
-            sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type))
+            sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type) and regional_provider(src,r))
+        if r in feeds:sources.append(("mirror",feeds[r][2]))
         result.append((r,op.name,enabled,max(poll,op.poll_interval),sources))
     return result
 

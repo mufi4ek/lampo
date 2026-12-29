@@ -29,6 +29,7 @@ from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 from source_policy200 import complete_operator_day
+import data_engine
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -82,45 +83,70 @@ async def refresh(session,region,op,monitor=None):
         start("mirror")
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
-            SOURCE_BREAKER.success(region,"mirror")
+            data=constrain_groups(data,region,op.groups)
             reason=candidate_error(data,previous,now)
+            if reason:SOURCE_BREAKER.failure(region,"mirror")
+            else:SOURCE_BREAKER.success(region,"mirror")
+            data["sourceOrigin"]="third-party-mirror"
             finish("mirror",not reason,reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
             SOURCE_BREAKER.failure(region,"mirror")
             finish("mirror",False,error_code(exc))
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
-    if region in DTEK:await mirror()
-    # Keep same-operator fallbacks and never overwrite a newer cache.
-    if region not in ("crimea","sevastopol") and (region not in DTEK or not candidates):
+    # Lampo-owned official adapters first, then existing official operator adapters.
+    # Third-party feeds are only tried when official coverage is missing or incomplete.
+    def complete(data):
+        return complete_operator_day(data,op.groups,now,previous) or (
+            suspension(data) and all("GPV"+g in data["fact"]["data"].get(data_engine.day_key(now.date()),{}) for g in op.groups))
+    for key,name,url in data_engine.sources(region):
+        if not SOURCE_BREAKER.allowed(region,key):continue
+        start(key)
+        try:
+            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),45)
+            reason=candidate_error(data,previous,now)
+            if not reason and not complete(data):reason="incomplete_coverage"
+            if reason:SOURCE_BREAKER.failure(region,key)
+            else:SOURCE_BREAKER.success(region,key)
+            finish(key,not reason,reason,timestamp(data))
+            if not candidate_error(data,previous,now):
+                candidates.append(data)
+                if complete(data):break
+        except Exception as exc:
+            SOURCE_BREAKER.failure(region,key)
+            finish(key,False,error_code(exc))
+            LOG.info("%s: %s unavailable (%s)",region,name,error_code(exc))
+    if region not in ("crimea","sevastopol") and not any(complete(d) for d in candidates):
         for i,src in enumerate(op.sources):
-            if isinstance(src,AddressSource):continue
+            if isinstance(src,AddressSource) or not data_engine.regional_provider(src,region):continue
             key="operator:"+str(i)
             if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
-                SOURCE_BREAKER.success(region,key)
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
+                data["sourceKind"]="operator"
+                data["sourceOrigin"]="official" if getattr(src,"official",False) else "operator-feed"
                 reason=candidate_error(data,previous,now)
+                if not reason and not complete(data):reason="incomplete_coverage"
+                if reason:SOURCE_BREAKER.failure(region,key)
+                else:SOURCE_BREAKER.success(region,key)
                 finish(key,not reason,reason,timestamp(data))
-                if not reason:
-                    data["sourceKind"]="operator"
+                if not candidate_error(data,previous,now):
                     candidates.append(data)
-                    break
+                    if complete(data):break
             except Exception as exc:
                 SOURCE_BREAKER.failure(region,key)
                 finish(key,False,error_code(exc))
-                LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
-    # For non-DTEK regions, keep a mirror as fallback until the direct source covers every configured group today.
-    if region not in DTEK and not any(complete_operator_day(d,op.groups,now,previous) for d in candidates):
+                LOG.info("%s: %s unavailable (%s)",region,src.name,error_code(exc))
+    if not any(complete(d) for d in candidates):
         await mirror()
-        # A usable fallback is better than a newly incomplete direct feed.
-        if any(d.get('sourceKind') in ('public-mirror','dtek-mirror') for d in candidates):
-            candidates=[d for d in candidates if d.get('sourceKind') in ('public-mirror','dtek-mirror')]
-    for data in sorted(candidates,key=timestamp,reverse=True):
+    # Prefer complete official results; otherwise pick the best coverage without
+    # replacing known current slots or tomorrow with missing/unknown values.
+    candidates=data_engine.rank_candidates(candidates,op.groups,now,previous)
+    for data in candidates:
         if not candidate_error(data,previous,now):
             data["checkedAt"]=int(now_kyiv().timestamp())
             data["scheduleSuspended"]=suspension(data)
@@ -180,7 +206,7 @@ async def catalog(request):
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","dataEngineVersion":data_engine.VERSION,"settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"operatorHealth":request.app["monitor"].snapshot(request.app["monitor_config"])["summary"],"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):

@@ -27,9 +27,10 @@ def checked_at(data):
     except (AttributeError,TypeError,ValueError):return 0
 
 def source_matrix(region,op,feeds,dtek):
-    choices=[]
-    if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
+    from data_engine import sources, regional_provider
+    choices=[{"kind":"operator","name":name} for _,name,_ in sources(region)]
     if region not in ("crimea","sevastopol"):
         for src in op.sources:
-            if hasattr(src,"fetch") and src.__class__.__name__!="AddressSource":choices.append({"kind":"operator","name":src.name})
+            if hasattr(src,"fetch") and regional_provider(src,region):choices.append({"kind":"operator","name":src.name})
+    if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
     return choices

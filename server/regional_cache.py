@@ -28,6 +28,10 @@ class Entry:
             data.pop("checkedAt", None)
             data["scheduleSuspended"] = suspension(data)
             data["revision"] = revision(data)
+            # Beta9 requires the historical DTEK wire enum. Keep actual provenance explicit.
+            if data.get("sourceKind")=="operator" and data.get("regionId") in {"kyiv","kyiv-region","odesa","dnipro"}:
+                data["sourceOrigin"]=data.get("sourceOrigin","operator-feed")
+                data["sourceKind"]="dtek-mirror"
             raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             self.response = raw, '"' + hashlib.sha256(raw).hexdigest() + '"', checked
         return self.response
