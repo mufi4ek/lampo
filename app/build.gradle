@@ -23,7 +23,7 @@ android {
  }
  namespace 'ua.svitlo.app'
  compileSdk 36
- defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 200; versionName '2.0.0-beta5' }
+ defaultConfig { applicationId 'ua.lampa.app'; minSdk 26; targetSdk 36; versionCode 201; versionName '2.0.0-beta6' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
