@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from reliability import checked_at, revision, suspension
+from data_engine import excluded_schedule
 
 
 def signature(st):
@@ -85,6 +86,8 @@ class RegionalCache:
                 return None
         except (OSError, ValueError, RecursionError):
             self.invalidate(region)
+            return None
+        if excluded_schedule(data):
             return None
         entry = Entry(after, data)
         if self.max_entries > 0 and entry.weight <= self.max_weight:

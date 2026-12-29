@@ -22,11 +22,11 @@ jobs:
           python -m unittest discover -v
       - name: Package reviewed server source
         run: |
-          tar --exclude=__pycache__ -czf lampo-data-engine-0.1.tar.gz server
-          sha256sum lampo-data-engine-0.1.tar.gz > lampo-data-engine-0.1.tar.gz.sha256
+          tar --exclude=__pycache__ -czf lampo-data-engine-0.2.tar.gz server
+          sha256sum lampo-data-engine-0.2.tar.gz > lampo-data-engine-0.2.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Lampo-Data-Engine-server
           path: |
-            lampo-data-engine-0.1.tar.gz
-            lampo-data-engine-0.1.tar.gz.sha256
+            lampo-data-engine-0.2.tar.gz
+            lampo-data-engine-0.2.tar.gz.sha256

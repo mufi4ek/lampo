@@ -12,11 +12,8 @@ NOW=datetime(2026,12,30,0,30,tzinfo=KYIV)
 DAY=day_key(NOW.date())
 TOMORROW=day_key(NOW.date()+timedelta(days=1))
 GROUPS=("5.1","5.2")
-def slot(start,end,kind):return {"start":start,"end":end,"type":kind}
 def dtek(days):return '<script>DisconSchedule.fact = '+json.dumps({"update":NOW.strftime(STAMP),"data":days})+';</script>'
 def row(v="yes"):return {str(h):v for h in range(1,25)}
-def yasno(item,status="ScheduleApplies",date=NOW):
-    return {"today":{"date":date.isoformat(),"status":status,"slots":item},"updatedOn":NOW.isoformat()}
 class EngineTests(unittest.TestCase):
     def test_kyiv_region_two_days(self):
         data=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row("first")},TOMORROW:{"GPV5.2":row("second")}}),GROUPS,NOW)
@@ -28,20 +25,28 @@ class EngineTests(unittest.TestCase):
     def test_cek_isolated(self):
         data=parse_dtek("cek",dtek({DAY:{"GPV5.1":row("yes"),"GPV1005.1":row("no")}}),GROUPS,NOW)
         self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["1"],"s22")
-    def test_yasno_explicit_coverage(self):
-        data=parse_yasno("kyiv",{"5.1":yasno([slot(0,60,"Definite"),slot(60,90,"NotPlanned")])},GROUPS,NOW)
-        h=data["fact"]["data"][DAY]["GPV5.1"]
-        self.assertEqual((h["1"],h["2"],h["3"]),("s22","s10","s00"))
-    def test_invalid_intervals(self):
-        with self.assertRaises(SourceRejected):minute_slots([slot(0,60,"NotPlanned"),slot(30,90,"Definite")])
-        with self.assertRaises(SourceRejected):minute_slots([slot(0,1441,"Definite")])
-    def test_no_outages_and_emergency(self):
-        data=parse_yasno("kyiv",{"5.1":yasno([],"NoOutages"),"5.2":yasno([],"EmergencyShutdowns")},GROUPS,NOW)
-        self.assertIsNone(data["attention"])
-        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["24"],"s11")
-        data=parse_yasno("kyiv",{g:yasno([],"EmergencyShutdowns") for g in GROUPS},GROUPS,NOW)
-        self.assertIn("не діють",data["attention"]["text"])
-        self.assertEqual(rank_candidates([data],GROUPS,NOW,None),[data])
+    def test_no_yasno_registry_fallback(self):
+        from types import SimpleNamespace
+        for region in ("kyiv","kyiv-region","dnipro","cek","odesa","future"):
+            self.assertTrue(all(key=="engine:dtek" and "yasno" not in url for key,_,url in sources(region)))
+            self.assertFalse(regional_provider(SimpleNamespace(name="YASNO test",official=True),region))
+            self.assertFalse(regional_provider(SimpleNamespace(name="Other",hosts={"app.yasno.ua"},official=True),region))
+        self.assertTrue(regional_provider(SimpleNamespace(name="Oblenergo",official=True),"future"))
+    def test_legacy_yasno_cache_hidden_not_deleted(self):
+        data=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row()}}),GROUPS,NOW)
+        data["source"]="ДТЕК · YASNO 25/902"
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp,"kyiv-region.json")
+            path.write_text(json.dumps(data))
+            cache=RegionalCache(tmp)
+            self.assertIsNone(cache.read("kyiv-region"))
+            self.assertIsNone(cache.wire("kyiv-region"))
+            self.assertTrue(path.exists())
+        self.assertEqual(rank_candidates([data],GROUPS,NOW,None),[])
+    def test_unknown_dtek_slots_not_claimed_on(self):
+        data=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":{"1":"no","2":"unexpected"}}}),GROUPS,NOW)
+        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["1"],"s22")
+        self.assertEqual(data["fact"]["data"][DAY]["GPV5.1"]["2"],"s00")
     def test_preserve_known_and_prefer_official(self):
         complete=parse_dtek("kyiv-region",dtek({DAY:{f"GPV{g}":row() for g in GROUPS}}),GROUPS,NOW)
         partial=parse_dtek("kyiv-region",dtek({DAY:{"GPV5.1":row()}}),GROUPS,NOW)
@@ -60,9 +65,16 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(wire["sourceOrigin"],"official")
     def test_public_endpoints(self):
         self.assertEqual(sources("kyiv-region")[0][0],"engine:dtek")
-        self.assertEqual(sources("kyiv")[0][0],"engine:yasno")
+        self.assertEqual(sources("kyiv")[0][0],"engine:dtek")
         self.assertFalse(sources("crimea"))
 class RobotsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_removed_source_rejected_before_network(self):
+        from unittest.mock import patch,AsyncMock
+        with patch("data_engine.read_bounded",AsyncMock()) as request:
+            with self.assertRaises(SourceRejected):
+                await fetch(None,"kyiv","engine:yasno","https://app.yasno.ua/",GROUPS,NOW)
+            request.assert_not_awaited()
+
     async def test_policy_denial_and_unavailable(self):
         from unittest.mock import patch,AsyncMock
         url=sources("kyiv-region")[0][2]
