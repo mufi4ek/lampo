@@ -8,7 +8,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34)
+@Config(sdk=34, application=android.app.Application.class)
 public class Emergency205Test {
  @Test public void noticeWithoutSlotsIsValidAndNeverPredictsPower() throws Exception {
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);
