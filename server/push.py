@@ -125,6 +125,20 @@ def fresh(data,now):
 
 SNAPSHOT_EVENTS={"change":"changes","tomorrow":"tomorrow","cancel":"cancel"}
 
+def day_summary(cells):
+    counts={state:cells.count(state)*30 for state in "0123"}
+    out="Зі світлом: "+change_duration(counts["1"])+" · Без світла: "+change_duration(counts["2"])
+    if counts["3"]:out+="\nМожливі відключення: "+change_duration(counts["3"])
+    if counts["0"]:out+="\nНевідомо: "+change_duration(counts["0"])
+    periods=[];i=0
+    while i<48:
+        if cells[i]!="2":i+=1;continue
+        j=i+1
+        while j<48 and cells[j]=="2":j+=1
+        periods.append(change_time(i)+"–"+change_time(j));i=j
+    if periods:out+="\nБез світла: "+", ".join(periods[:3])+(" · ще "+str(len(periods)-3) if len(periods)>3 else "")
+    return out
+
 def events(data,old,p,now):
     group=p["group"]
     if not fresh(data,now):return
@@ -134,11 +148,11 @@ def events(data,old,p,now):
     if suspension(data):return
     if old and timestamp(old)>0 and not suspension(old) and old.get("lastUpdateStatus",{}).get("ok"):
         summary=change_summary(old,data,group,now) if p.get("changes") else ""
-        if summary:
+        if summary and (summary[0]!="Відключення скасовано" or p.get("cancel",True)):
             yield ("change",str(int(timestamp(data)*1000)),summary[0],summary[1],1800)
         tomorrow=now.date()+timedelta(days=1)
         if p.get("tomorrow") and set(slots(old,group,tomorrow))=={"0"} and set(slots(data,group,tomorrow))!={"0"}:
-            yield ("tomorrow",tomorrow.isoformat(),"Графік на завтра опубліковано",tomorrow.strftime("%d.%m"),1800)
+            yield ("tomorrow",tomorrow.isoformat(),"Графік на завтра опубліковано",tomorrow.strftime("%d.%m")+"\n"+day_summary(slots(data,group,tomorrow)),1800)
         if p.get("cancel") and not summary:
             for day in range(2):
                 date=now.date()+timedelta(days=day)
@@ -150,7 +164,7 @@ def events(data,old,p,now):
                     while j<48 and before[j]==before[i]:j+=1
                     if i>=first and before[i]=="2" and after[i:j]=="1"*(j-i):
                         start=datetime.combine(date,datetime.min.time(),KYIV)+timedelta(minutes=i*30)
-                        yield ("cancel",str(int(start.timestamp()*1000)),"Відключення скасовано",date.strftime("%d.%m")+"\nСвітло за графіком: "+change_time(i)+"–"+change_time(j),1800)
+                        yield ("cancel",str(int(start.timestamp()*1000)),"Відключення скасовано",date.strftime("%d.%m")+"\nСвітло за графіком: "+change_time(i)+"–"+change_time(j)+"\nБільше світла на "+change_duration((j-i)*30),1800)
                     i=j
     last=slots(data,group,now.date()-timedelta(days=1))[-1]
     all_slots=slots(data,group,now.date())+slots(data,group,now.date()+timedelta(days=1))
@@ -287,6 +301,7 @@ class Push:
         token,raw=registration
         flag=SNAPSHOT_EVENTS.get(kind)
         if not flag or not any(p["region"]==r and p["group"]==g and p.get(flag)
+                               and (kind!="change" or title!="Відключення скасовано" or p.get("cancel",True))
                                for p in json.loads(raw)):
             self.discard_pending(device,event);return
         if self.db.execute("SELECT 1 FROM sent WHERE device=? AND event=?",(device,event)).fetchone():

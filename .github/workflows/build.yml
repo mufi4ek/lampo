@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189', 'dev/mainactivity-refactor-191', 'dev/resilience-192', 'dev/optimization-193', 'dev/testing-194', 'dev/security-195', 'dev/rc1-200']
+    branches: [main, 'release/0.7.5', 'release/0.8.0', 'release/0.8.1', 'release/0.8.5', 'release/0.8.8', 'release/0.9.3', 'release/0.9.5', 'release/1.0.0', 'release/1.2.5', 'release/1.5.0', 'dev/parity-161', 'dev/schedule-ui-167', 'dev/address-correction-168', 'dev/street-alias-169', 'dev/address-pilot-172', 'dev/address-catalog-173', 'dev/remote-catalog-174', 'dev/stable-176', 'dev/catalog-178', 'dev/stable-179', 'dev/ui-180', 'dev/engineering-181', 'dev/quality-182', 'dev/status-183', 'dev/ui-cleanup-184', 'dev/cache-185', 'dev/monitor-186', 'dev/security-187', 'dev/play-188', 'dev/play-189', 'dev/mainactivity-refactor-191', 'dev/resilience-192', 'dev/optimization-193', 'dev/testing-194', 'dev/security-195', 'dev/rc1-200', 'dev/rc2-200']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.11.1'
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev/rc2-200' }}
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
@@ -90,6 +91,14 @@ jobs:
           name: Lampo-Server-1.6.4-188-NOT-FOR-IOS-VPS
           path: /tmp/lampo-server/
           if-no-files-found: error
+      - name: Restore Robolectric SDK cache
+        id: robolectric-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: lampo-robolectric-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/build.gradle', 'app/src/test/java/**') }}
+          restore-keys: |
+            lampo-robolectric-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Android unit tests and coverage
         run: |
           set -eu
@@ -99,6 +108,12 @@ jobs:
             test "$attempt" -lt 3 || exit 1
             sleep $((attempt * 20))
           done
+      - name: Save verified Robolectric SDK cache
+        if: success() && steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
       - name: Summarize measured coverage
         run: |
           python3 - <<'PY'
@@ -122,7 +137,7 @@ jobs:
                               covered, missed = int(node.get('covered')), int(node.get('missed'))
                               print(f"{name}: LINE {covered}/{covered+missed} ({100*covered/(covered+missed) if covered+missed else 0:.2f}%)")
           if not found:
-              print('::warning::No JaCoCo XML report found; coverage percentage not verified')
+              raise SystemExit('No JaCoCo XML report found; coverage percentage not verified')
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -146,6 +161,20 @@ jobs:
           name: Lampo-release-runtime-SBOM
           path: app/build/reports/sbom/release-runtime.cdx.json
           if-no-files-found: error
+      - name: Audit resolved Android release dependencies
+        id: dependency-audit
+        continue-on-error: true
+        run: |
+          python3 -m unittest discover -s tools -p test_audit_android_dependencies.py -v
+          python3 tools/audit_android_dependencies.py app/build/reports/sbom/release-runtime.cdx.json app/build/reports/sbom/osv-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.dependency-audit.outcome == 'success' || steps.dependency-audit.outcome == 'failure'
+        with:
+          name: Lampo-Android-dependency-audit
+          path: app/build/reports/sbom/osv-audit.json
+          if-no-files-found: error
+      - name: Enforce dependency audit gate
+        run: test "${{ steps.dependency-audit.outcome }}" = success
       - name: Build permanently signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}
@@ -167,14 +196,47 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='194' versionName='2.0.0-rc1'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='202' versionName='2.0.0-beta7'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk | grep -F 'android.permission.REQUEST_INSTALL_PACKAGES'; then exit 1; fi
+          # Compare both artifacts against the verified build 188 signing identity.
+          expected='13668da5572ccf8ba8d56502f4f9cd3c2cf2333365c6416e29647c92b79a7f46'
+          apk_digest=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}')
+          test "$apk_digest" = "$expected"
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+          aab_digest=$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2); exit}')
+          test "$aab_digest" = "$expected"
+          (cd app/build/outputs/bundle/release && sha256sum app-release.aab > SHA256SUMS)
           test -s app/build/outputs/mapping/release/mapping.txt
           unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E 'BUNDLE-METADATA/.*(proguard.map|debugsymbols)' || true
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > SHA256SUMS
+      - name: Validate Play beta AAB and native-library alignment
+        id: beta-bundle
+        run: |
+          set -eu
+          python3 -m unittest discover -s tools -p test_verify_beta_bundle.py -v
+          bundletool="$RUNNER_TEMP/bundletool-all-1.18.2.jar"
+          curl --fail --location --retry 3 --retry-delay 5 --max-time 120 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$bundletool"
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $bundletool" | sha256sum -c -
+          aab=app/build/outputs/bundle/release/app-release.aab
+          apk=app/build/outputs/apk/release/app-release.apk
+          java -jar "$bundletool" validate --bundle="$aab"
+          java -jar "$bundletool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/lampo-manifest.xml"
+          java -jar "$bundletool" dump config --bundle="$aab" > "$RUNNER_TEMP/lampo-bundle-config.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+          python3 tools/verify_beta_bundle.py "$RUNNER_TEMP/lampo-manifest.xml" "$RUNNER_TEMP/lampo-bundle-config.txt" "$aab" "$apk" app/build/reports/beta-bundle.json
+          python3 - <<'PY'
+          import json, os
+          report=json.load(open('app/build/reports/beta-bundle.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('has_native=' + str(bool(report['aab_native_libraries'] or report['apk_native_libraries'])).lower(), file=out)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lampo-Play-beta-validation
+          path: app/build/reports/beta-bundle.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-APK
@@ -185,7 +247,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-AAB
-          path: app/build/outputs/bundle/release/app-release.aab
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/bundle/release/SHA256SUMS
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -193,6 +257,7 @@ jobs:
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.beta-bundle.outputs.has_native == 'true'
         with:
           name: Lampo-native-symbols
           path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip

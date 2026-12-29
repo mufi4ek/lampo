@@ -144,4 +144,64 @@ public class AlertsBoundaryTest {
   assertFalse(Alerts.enabled(null));
   assertFalse(Alerts.enabled(p));
  }
+
+ private JSONObject payload(LocalDate date, String updated, String state) throws Exception {
+  String stamp=Long.toString(date.atStartOfDay(Schedule.ZONE).toEpochSecond());
+  JSONObject hours=new JSONObject();
+  for(int i=1;i<=24;i++)hours.put(Integer.toString(i),state);
+  return new JSONObject().put("regionId","kyiv").put("fact",new JSONObject()
+   .put("update",updated).put("data",new JSONObject().put(stamp,new JSONObject().put("GPV3.2",hours))));
+ }
+ private String todayStamp() {
+  return java.time.ZonedDateTime.now(Schedule.ZONE).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm"));
+ }
+ @Test public void rejectsWrongRegionFailedPublicationAndMissingToday() throws Exception {
+  LocalDate today=LocalDate.now(Schedule.ZONE);
+  JSONObject data=payload(today,todayStamp(),"yes");
+  assertTrue(Alerts.valid(data,"kyiv"));
+  assertFalse(Alerts.valid(data,"odesa"));
+  data.put("lastUpdateStatus",new JSONObject().put("ok",false));
+  assertFalse(Alerts.valid(data,"kyiv"));
+  data.put("lastUpdateStatus",new JSONObject().put("status","error"));
+  assertFalse(Alerts.valid(data,"kyiv"));
+  assertFalse(Alerts.valid(payload(today.minusDays(1),todayStamp(),"yes"),"kyiv"));
+  assertFalse(Alerts.valid(payload(today,"invalid","yes"),"kyiv"));
+ }
+ @Test public void detectsOnlyConfirmedFutureChanges() throws Exception {
+  LocalDate tomorrow=LocalDate.now(Schedule.ZONE).plusDays(1);
+  JSONObject on=payload(tomorrow,todayStamp(),"yes"), off=payload(tomorrow,todayStamp(),"no");
+  assertTrue(Alerts.differentFuture(on,off,"GPV3.2"));
+  assertFalse(Alerts.differentFuture(on,on,"GPV3.2"));
+  assertFalse(Alerts.differentFuture(on,new JSONObject(),"GPV3.2"));
+  assertFalse(Alerts.differentFuture(on,off,"missing"));
+ }
+ @Test public void statusWithoutDataIsPrivateAndRemovedWhenDisabled() throws Exception {
+  JSONObject place=new JSONObject().put("region","kyiv").put("group","GPV3.2")
+    .put("pinned",true).put("name","Test");
+  Alerts.settings(context).edit().putString("addresses",new JSONArray().put(place).toString()).commit();
+  NotificationManager manager=context.getSystemService(NotificationManager.class);
+  assertEquals(Long.MAX_VALUE,Alerts.status(context));
+  android.app.Notification note=shadowOf(manager).getNotification(Alerts.STATUS_ID);
+  assertNotNull(note);
+  assertEquals(android.app.Notification.VISIBILITY_PRIVATE,note.visibility);
+  assertNotNull(note.publicVersion);
+  assertEquals(android.app.Notification.VISIBILITY_PUBLIC,note.publicVersion.visibility);
+  Alerts.settings(context).edit().putBoolean("ongoing",false).commit();
+  assertEquals(Long.MAX_VALUE,Alerts.status(context));
+  assertNull(shadowOf(manager).getNotification(Alerts.STATUS_ID));
+ }
+ @Test public void reminderSkipsPastAndLegacyEventsAndPostsFutureOnce() throws Exception {
+  JSONObject place=new JSONObject().put("region","kyiv").put("group","GPV3.2").put("name","Test");
+  String id=Alerts.key(place);
+  long now=System.currentTimeMillis(), future=now+10*Alerts.MINUTE;
+  Alerts.reminder(context,place,"before",now-Alerts.MINUTE,15);
+  assertFalse(Alerts.cache(context).contains("sent_"+Alerts.eventKey(id,"before",now-Alerts.MINUTE,15)));
+  Alerts.cache(context).edit().putLong("sent_"+id+"|restore|"+future,now).commit();
+  Alerts.reminder(context,place,"restore",future,15);
+  assertFalse(Alerts.cache(context).contains("sent_"+Alerts.eventKey(id,"restore",future,15)));
+  Alerts.reminder(context,place,"before",future,10);
+  assertTrue(Alerts.cache(context).contains("sent_"+Alerts.eventKey(id,"before",future,10)));
+  Alerts.reminder(context,place,"charge",future,10);
+  assertTrue(Alerts.cache(context).contains("sent_"+Alerts.eventKey(id,"charge",future,10)));
+ }
 }
