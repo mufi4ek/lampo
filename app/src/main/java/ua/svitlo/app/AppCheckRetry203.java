@@ -12,7 +12,7 @@ final class AppCheckRetry203 {
  }
  synchronized void rejected(){rejected=true;}
  synchronized void failed(long now){failed(now,"empty");}
- synchronized void failed(long now,String status){nextAttempt=now+("rate_limited".equals(status)||"attestation_rejected".equals(status)||"app_not_registered".equals(status)?60000:15000);}
+ synchronized void failed(long now,String status){nextAttempt=now+("rate_limited".equals(status)||"attestation_rejected".equals(status)||"app_not_registered".equals(status)||"api_denied".equals(status)||"api_configuration".equals(status)?60000:15000);}
  static boolean transientFailure(String status){return "network_or_timeout".equals(status)||"empty".equals(status);}
  static boolean preHandlerDenial(int code,String error){return code==401&&"App verification required".equals(error);}
  synchronized void succeeded(){nextAttempt=0;}
