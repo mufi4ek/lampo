@@ -58,6 +58,14 @@ class Push085Tests(unittest.TestCase):
         d["attention"]={"text":"Через екстрені відключення графіки не діють."}
         self.assertEqual(list(events(d,None,prefs(),NOW)),[])
 
+    def test_notice_only_and_recovery(self):
+        d=data(None)
+        d["attention"]={"text":"Екстрені відключення. Стабілізаційні графіки не діють."}
+        result=list(events(d,None,prefs(emergency=True,changes=True),NOW))
+        self.assertEqual([x[0] for x in result],["emergency"])
+        recovered=data("1"*48)
+        self.assertEqual([x[2] for x in events(recovered,d,prefs(changes=True),NOW)],["Графіки відновлено"])
+
     def test_detailed_change_and_combined_cancel(self):
         a="1"*28+"2"*4+"1"*16
         b="1"*28+"2"*8+"1"*12

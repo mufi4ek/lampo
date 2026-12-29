@@ -62,11 +62,13 @@ def store(region,data):
             os.unlink(name)
 
 def candidate_error(data,previous,now):
-    if not has_today(data,now):return "missing_today"
+    if not suspension(data) and not has_today(data,now):return "missing_today"
     stamp=timestamp(data)
     if not stamp:return "missing_timestamp"
     if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
-    if not should_replace(previous,data,now):return "older_than_cache"
+    if previous and (suspension(data) or suspension(previous)):
+        if stamp<timestamp(previous) or (suspension(previous) and not suspension(data) and stamp==timestamp(previous)):return "older_than_cache"
+    elif not suspension(data) and not should_replace(previous,data,now):return "older_than_cache"
     return ""
 
 async def refresh(session,region,op,monitor=None):
@@ -115,7 +117,7 @@ async def refresh(session,region,op,monitor=None):
                 finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     # For non-DTEK regions, keep a mirror as fallback until the direct source covers every configured group today.
-    if region not in DTEK and not any(complete_operator_day(d,op.groups,now,previous) for d in candidates):
+    if region not in DTEK and not any(suspension(d) or complete_operator_day(d,op.groups,now,previous) for d in candidates):
         await mirror()
         # A usable fallback is better than a newly incomplete direct feed.
         if any(d.get('sourceKind') in ('public-mirror','dtek-mirror') for d in candidates):
@@ -124,6 +126,7 @@ async def refresh(session,region,op,monitor=None):
         if not candidate_error(data,previous,now):
             data["checkedAt"]=int(now_kyiv().timestamp())
             data["scheduleSuspended"]=suspension(data)
+            if data["scheduleSuspended"]:data["fact"]["data"]={}
             data["revision"]=revision(data)
             store(region,data)
             finish(REGION,True,publication=timestamp(data))

@@ -32,3 +32,21 @@ class FeedTests(unittest.TestCase):
     def test_fallback_filters_other_operator_and_old_group(self):
         d={"fact":{"data":{DAY:{"GPV1.1":{"1":"yes"},"GPV1.2":{"1":"no"},"GPV1001.1":{"1":"no"}}}}}
         self.assertEqual(set(constrain_groups(d,"dnipro",("1.1",))["fact"]["data"][DAY]),{"GPV1.1"})
+
+    def test_emergency_without_today(self):
+        r=raw("kyiv-region")
+        r["fact"]["data"]={}
+        r["attention"]={"text":"У Київській області застосовуються екстрені відключення. Стабілізаційні графіки не діють."}
+        d=convert("kyiv-region",r,NOW)
+        self.assertEqual(d["fact"]["data"],{})
+        from reliability import suspension
+        self.assertTrue(suspension(d))
+        r["fact"]["update"]="05.12.2026 11:21"
+        with self.assertRaises(ValueError):convert("kyiv-region",r,NOW)
+        r["fact"]["update"]="07.12.2026 11:21"
+        r["attention"]={"text":"У разі аварійних відключень графіки можуть не діяти."}
+        with self.assertRaises(ValueError):convert("kyiv-region",r,NOW)
+    def test_suspended_plan_is_not_served(self):
+        r=raw("kyiv-region")
+        r["attention"]={"text":"Екстрені відключення. Графіки не діють."}
+        self.assertEqual(convert("kyiv-region",r,NOW)["fact"]["data"],{})

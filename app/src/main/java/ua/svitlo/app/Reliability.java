@@ -28,13 +28,13 @@ final class Reliability {
  static boolean suspended(JSONObject data){
   if(data==null)return false;if(data.optBoolean("scheduleSuspended",false))return true;
   String t=Alerts.notice(data).toLowerCase(Locale.ROOT);
-  return (t.contains("аварійн")||t.contains("екстрен"))&&t.contains("графік")&&(t.contains("не діють")||t.contains("скасовано")||t.contains("не застосовуються")||t.contains("призупинено"))&&!t.matches("(?s).*(за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован).*");
+  return (t.contains("аварійн")||t.contains("екстрен"))&&t.contains("графік")&&(t.contains("не діють")||t.contains("скасовано")||t.contains("не застосовуються")||t.contains("призупинено")||t.contains("не працюють")||t.contains("припинено"))&&!t.matches("(?s).*(за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован|відновлено графік|графіки відновлено|графіки знову діють).*");
  }
  static boolean showSaved131(JSONObject data,String region,int[] today){return data!=null&&region.equals(data.optString("regionId"))&&Alerts.publication(data)>0&&ScheduleWindow.hasData(today);}
  static boolean unverified131(Context c,String freshness){return !"current".equals(freshness)||!validatedInternet127(c);}
  static String freshness(JSONObject data,String region,long checked,long now){
   if(data==null||!region.equals(data.optString("regionId"))||Alerts.publication(data)<=0)return "missing";
-  if(suspended(data))return Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000?"suspended":"stale";
+  if(suspended(data))return Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000&&now-Alerts.publication(data)<=PUBLICATION_MAX&&Alerts.publication(data)<=now+300000?"suspended":"stale";
   if(!Alerts.valid(data,region)||checked<=0||checked>now+300000||now-checked>FRESH||now-Alerts.publication(data)>PUBLICATION_MAX||Alerts.publication(data)>now+300000)return "stale";
   return "current";
  }
@@ -81,7 +81,7 @@ final class Reliability {
    JSONObject d=old;
    if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw){d=new JSONObject(new String(ResponseLimits.read(in,MAX,20000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8));}}
    if(!ScheduleData.usable(d,region)||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
-   if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
+   if(Alerts.publication(old)>Alerts.publication(d)||suspended(old)&&!suspended(d)&&Alerts.publication(old)==Alerts.publication(d))throw new JSONException("Older schedule");
    long checked=RefreshPolicy132.checkedAt(h.getHeaderField("X-Lampo-Checked-At"),status,cached.checked,System.currentTimeMillis(),Alerts.valid(d,region));
    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
    return new Result(d,checked,tag==null||tag.isEmpty()?status==304?etag:"":tag);

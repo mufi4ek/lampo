@@ -3,6 +3,7 @@ import json
 import re
 from datetime import datetime, timedelta
 from normalize import KYIV, STAMP, timestamp
+from reliability import suspension
 
 DTEK = {"kyiv-region", "kyiv", "odesa", "dnipro"}
 ROOT = "https://raw.githubusercontent.com/"
@@ -57,7 +58,7 @@ def convert(region, raw, now):
     if status.get("ok") is False or status.get("status")=="error": raise ValueError("upstream failed")
     fact=raw["fact"]
     days={}
-    for key, groups in fact["data"].items():
+    for key, groups in fact.get("data",{}).items():
         day=datetime.fromtimestamp(int(key),KYIV).date()
         if day not in (now.date(),now.date()+timedelta(days=1)): continue
         if not isinstance(groups,dict): continue
@@ -76,7 +77,9 @@ def convert(region, raw, now):
           "fact":{"update":fact.get("update") or fact.get("updateFact") or "","data":days},
           "attention":raw.get("attention"),"lastUpdateStatus":{"ok":True,"status":"parsed"}}
     today=str(int(datetime.combine(now.date(),datetime.min.time(),KYIV).timestamp()))
-    if today not in days or not timestamp(data) or timestamp(data)>now.timestamp()+300: raise ValueError("invalid date or publication time")
+    if (today not in days and not suspension(data)) or not timestamp(data) or not -300<=now.timestamp()-timestamp(data)<86400: raise ValueError("invalid date or publication time")
+    if suspension(data):
+        data["fact"]["data"]={}  # plans are not operative during an emergency
     return data
 
 async def fetch_mirror(session,region,now):

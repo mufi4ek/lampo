@@ -1,4 +1,4 @@
-import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable} from "./core.mjs";
+import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable,suspended} from "./core.mjs";
 const $=id=>document.getElementById(id), key="lampo-pwa-v1";
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
@@ -32,6 +32,7 @@ function render(){
  const out=$("schedule");out.replaceChildren();const p=places[index];if(!p){out.append(node("p","Додай область і підчергу.","muted"));return;}
  const v=cached.get(p.region),data=v?.data,now=Date.now(),k=kyiv(now),state=freshness(data,p.region,v?.checked,now,navigator.onLine&&!failed.has(p.region));
  const panel=node("section","","panel");panel.append(node("h2",p.label));
+ if(suspended(data)){panel.append(node("h2",state==="suspended"?"Екстрені відключення":"Екстрені відключення · не підтверджено","warning"),node("p","Стабілізаційні графіки не діють за останнім повідомленням. Час відновлення невідомий."));if(data.attention?.text)panel.append(node("p",String(data.attention.text),"warning"));out.append(panel);return;}
  panel.append(node("p",({current:"Графік перевірено",stale:"Збережений / неперевірений графік",suspended:"Оператор призупинив графіки",missing:"Графік недоступний"})[state],state==="current"?"muted":"warning"));
  if(data){panel.append(node("p","Оператор: "+(data.fact.update||data.fact.updateFact||"невідомо")+" · Перевірка: "+(v.checked?new Date(v.checked).toLocaleString("uk-UA",{timeZone:"Europe/Kyiv"}):"невідома"),"muted"));if(data.attention?.text)panel.append(node("p",String(data.attention.text),"warning"));}
  for(const [day,title] of [[k.day,"Сьогодні"],[nextDay(k.day),"Завтра"]]){

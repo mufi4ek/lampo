@@ -77,6 +77,7 @@ final class Alerts {
    detail+="\nЗа графіком · "+Instant.ofEpochMilli(fetched).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));
    nextRefresh=Math.min(fetched+Reliability.FRESH+1000,ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000);
    if(target>0)nextRefresh=Math.min(nextRefresh,target+1000);
+  }else if(Reliability.suspended(d)){body="suspended".equals(freshness)&&!offline?"Екстрені відключення":"Екстрені відключення · не підтверджено";detail=body+"\nСтабілізаційні графіки не діють за останніми даними. Час відновлення невідомий.";nextRefresh=clock+Reliability.poll(c);
   }else if(saved){body=Reliability.suspended(d)?"Збережений план · оператор призупинив графіки":w.statusText()+" !";detail=body+"\n"+(offline?"Немає інтернету. Зміни можуть надійти із затримкою.":"Графік не оновлено. Перевірка у фоні.");nextRefresh=ScheduleWindow.boundary(now.toLocalDate(),Math.min(48,now.getHour()*2+now.getMinute()/30+1)).toInstant().toEpochMilli()+1000;}else{body="suspended".equals(freshness)?"Планові графіки не діють":"Немає актуального графіка";detail=body+"\nВідкрий застосунок, щоб перевірити оновлення.";if("suspended".equals(freshness))nextRefresh=fetched+Reliability.FRESH+1000;}
   PendingIntent open=PendingIntent.getActivity(c,STATUS_ID,new Intent(c,MainActivity.class).setAction("ua.lampa.app.PINNED_STATUS_OPEN").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification publicNote=new Notification.Builder(c,CHANNEL+"_status").setSmallIcon(R.drawable.ic_notification).setContentTitle("ЛампоСвіт").setContentText("Відкрий застосунок для перегляду графіка").setVisibility(Notification.VISIBILITY_PUBLIC).build();
@@ -96,7 +97,7 @@ final class Alerts {
  // Only explicit operator notices. Do not classify ordinary scheduled outages as emergencies.
  static boolean emergency(String s){String t=s.toLowerCase(Locale.ROOT);return (t.contains("екстрен")||t.contains("аварійн")||t.contains("аварію")||t.contains("аварія"))&&(t.contains("відключ")||t.contains("графіки не діють")||t.contains("знеструм"));}
  static int[] slots(JSONObject data,LocalDate day,String group){
-  int[] result=new int[48];JSONObject f=data==null?null:data.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return result;
+  int[] result=new int[48];if(Reliability.suspended(data))return result;JSONObject f=data==null?null:data.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return result;
   for(Iterator<String> it=days.keys();it.hasNext();){String k=it.next();try{if(!Schedule.day(k).equals(day))continue;JSONObject d=days.optJSONObject(k),g=d==null?null:d.optJSONObject(group);if(g==null)continue;
    for(int h=0;h<24;h++){String value=g.optString(""+(h+1));result[h*2]=Schedule.half(value,0);result[h*2+1]=Schedule.half(value,1);}break;}catch(Exception ignored){}}
   return result;
@@ -105,6 +106,7 @@ final class Alerts {
  static boolean valid(JSONObject d,String region){
   if(d==null||!ScheduleData.usable(d,region)||publication(d)<=0)return false;
   JSONObject st=d.optJSONObject("lastUpdateStatus");if(st!=null&&(!st.optBoolean("ok",true)||"error".equals(st.optString("status"))))return false;
+  if(Reliability.suspended(d))return true;
   JSONObject f=d.optJSONObject("fact"),days=f==null?null:f.optJSONObject("data");if(days==null)return false;
   String today=LocalDate.now(Schedule.ZONE).toString();
   for(Iterator<String> it=days.keys();it.hasNext();){try{String key=it.next();JSONObject groups=days.optJSONObject(key);if(Schedule.day(key).toString().equals(today)&&groups!=null&&groups.length()>0){for(Iterator<String> g=groups.keys();g.hasNext();){JSONObject cells=groups.optJSONObject(g.next());if(cells!=null&&cells.length()>0)return true;}}}catch(Exception ignored){}}
@@ -148,8 +150,9 @@ final class Alerts {
     if(place.optBoolean("notifyTomorrow",true)&&!ReminderRules.published(slots(old,tomorrow,group))&&ReminderRules.published(slots(d,tomorrow,group)))sendOnce(c,id+"|tomorrow",id+"|tomorrow|"+tomorrow,"Графік на завтра опубліковано",notificationLabel(place)+"\n"+tomorrow.format(DateTimeFormatter.ofPattern("dd.MM"))+"\n"+ScheduleChanges150.daySummary(slots(d,tomorrow,group)));
     if(place.optBoolean("notifyCancel",true)&&!combinedChange)for(int day=0;day<2;day++){LocalDate date=now.toLocalDate().plusDays(day);int[] a=slots(old,date,group),b=slots(d,date,group);int first=day==0?now.getHour()*2+now.getMinute()/30+1:0;for(int i=0;i<48;){int j=i+1;while(j<48&&a[j]==a[i])j++;if(i>=first&&a[i]==Schedule.OFF&&ReminderRules.cancelled(a,b,i,j)){long at=ScheduleWindow.boundary(date,i).toInstant().toEpochMilli();sendOnce(c,id+"|cancel",id+"|cancel|"+at,"Відключення скасовано",notificationLabel(place)+"\n"+date.format(DateTimeFormatter.ofPattern("dd.MM"))+"\nСвітло за графіком: "+ScheduleChanges150.range(i,j)+"\nБільше світла на "+ScheduleChanges150.duration((j-i)*30));}i=j;}}
    }
+   if("current".equals(fresh)&&Reliability.suspended(old)&&!quiet(place)&&place.optBoolean("notifyChanges",true))sendOnce(c,id+"|change",id+"|resume|"+publication(d),"Графіки відновлено",notificationLabel(place)+"\nЗнову доступний актуальний план оператора.");
    String text=notice(d);
-   if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&emergency(text))sendOnce(c,id+"|emergency",id+"|emergency|"+noticeEvent(text),"Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
+   if(!quiet(place)&&place.optBoolean("notifyEmergency",true)&&(Reliability.suspended(d)||emergency(text)))sendOnce(c,id+"|emergency",id+"|emergency|"+noticeEvent(text),"Повідомлення оператора про аварійні відключення",text+"\nПеревір, чи стосується повідомлення твого місця.");
   }
   scan(c);
  }

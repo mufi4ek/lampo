@@ -11,9 +11,9 @@ def suspension(data):
     # Require both an emergency reference and explicit suspension language.
     text=text.casefold().replace("’","'").replace("ʼ","'")
     if not re.search(r"аварійн|екстрен",text):return False
-    if re.search(r"скасован[оі]|припинен[оі]|не діють|не застосовуються|не працюють",text) and re.search(r"графік",text):
+    if re.search(r"скасован[оі]|припинен[оі]|призупинен[оі]|не діють|не застосовуються|не працюють",text) and re.search(r"графік",text):
         # Avoid presenting a cancellation for just one address as region-wide.
-        if re.search(r"за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован",text):return False
+        if re.search(r"за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован|відновлено графік|графіки відновлено|графіки знову діють",text):return False
         return True
     return False
 
