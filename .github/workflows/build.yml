@@ -160,6 +160,20 @@ jobs:
           name: Lampo-release-runtime-SBOM
           path: app/build/reports/sbom/release-runtime.cdx.json
           if-no-files-found: error
+      - name: Audit resolved Android release dependencies
+        id: dependency-audit
+        continue-on-error: true
+        run: |
+          python3 -m unittest discover -s tools -p test_audit_android_dependencies.py -v
+          python3 tools/audit_android_dependencies.py app/build/reports/sbom/release-runtime.cdx.json app/build/reports/sbom/osv-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.dependency-audit.outcome == 'success' || steps.dependency-audit.outcome == 'failure'
+        with:
+          name: Lampo-Android-dependency-audit
+          path: app/build/reports/sbom/osv-audit.json
+          if-no-files-found: error
+      - name: Enforce dependency audit gate
+        run: test "${{ steps.dependency-audit.outcome }}" = success
       - name: Build permanently signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.LAMPO_KEYSTORE_BASE64 }}
@@ -181,7 +195,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Verify release version and checksums
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='195' versionName='2.0.0-rc2'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "versionCode='196' versionName='2.0.0-beta1'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -F "targetSdkVersion:'36'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk | grep -F 'android.permission.REQUEST_INSTALL_PACKAGES'; then exit 1; fi
           # Compare both artifacts against the verified build 188 signing identity.
@@ -196,6 +210,32 @@ jobs:
           unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E 'BUNDLE-METADATA/.*(proguard.map|debugsymbols)' || true
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > SHA256SUMS
+      - name: Validate Play beta AAB and native-library alignment
+        id: beta-bundle
+        run: |
+          set -eu
+          python3 -m unittest discover -s tools -p test_verify_beta_bundle.py -v
+          bundletool="$RUNNER_TEMP/bundletool-all-1.18.2.jar"
+          curl --fail --location --retry 3 --retry-delay 5 --max-time 120 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$bundletool"
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $bundletool" | sha256sum -c -
+          aab=app/build/outputs/bundle/release/app-release.aab
+          apk=app/build/outputs/apk/release/app-release.apk
+          java -jar "$bundletool" validate --bundle="$aab"
+          java -jar "$bundletool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/lampo-manifest.xml"
+          java -jar "$bundletool" dump config --bundle="$aab" > "$RUNNER_TEMP/lampo-bundle-config.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+          python3 tools/verify_beta_bundle.py "$RUNNER_TEMP/lampo-manifest.xml" "$RUNNER_TEMP/lampo-bundle-config.txt" "$aab" "$apk" app/build/reports/beta-bundle.json
+          python3 - <<'PY'
+          import json, os
+          report=json.load(open('app/build/reports/beta-bundle.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('has_native=' + str(bool(report['aab_native_libraries'] or report['apk_native_libraries'])).lower(), file=out)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Lampo-Play-beta-validation
+          path: app/build/reports/beta-bundle.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Lampo-APK
@@ -216,6 +256,7 @@ jobs:
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.beta-bundle.outputs.has_native == 'true'
         with:
           name: Lampo-native-symbols
           path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
