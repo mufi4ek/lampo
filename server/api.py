@@ -24,7 +24,8 @@ from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
 from reliability import suspension, revision, checked_at, source_matrix
-from regional_cache import RegionalCache
+from regional_cache import RegionalCache, Entry
+from emergency_notice import effective, notice_path
 from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
@@ -44,7 +45,8 @@ def path_for(region):
     return CACHE / (region+".json")
 
 def read(region):
-    return REGIONAL_CACHE.read(region)
+    normal=REGIONAL_CACHE.read(region)
+    return effective(CACHE,region,normal,now_kyiv()) or normal
 
 def store(region,data):
     raw=json.dumps(data,ensure_ascii=False,separators=(",",":"))
@@ -62,16 +64,18 @@ def store(region,data):
             os.unlink(name)
 
 def candidate_error(data,previous,now):
-    if not has_today(data,now):return "missing_today"
+    if not suspension(data) and not has_today(data,now):return "missing_today"
     stamp=timestamp(data)
     if not stamp:return "missing_timestamp"
     if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
-    if not should_replace(previous,data,now):return "older_than_cache"
+    if previous and (suspension(data) or suspension(previous)):
+        if stamp<timestamp(previous) or (suspension(previous) and not suspension(data) and stamp==timestamp(previous)):return "older_than_cache"
+    elif not suspension(data) and not should_replace(previous,data,now):return "older_than_cache"
     return ""
 
 async def refresh(session,region,op,monitor=None):
     now=now_kyiv()
-    previous=read(region)
+    previous=REGIONAL_CACHE.read(region)
     candidates=[]
     def start(key):
         if monitor:monitor.start(region,key)
@@ -115,7 +119,7 @@ async def refresh(session,region,op,monitor=None):
                 finish(key,False,error_code(exc))
                 LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
     # For non-DTEK regions, keep a mirror as fallback until the direct source covers every configured group today.
-    if region not in DTEK and not any(complete_operator_day(d,op.groups,now,previous) for d in candidates):
+    if region not in DTEK and not any(suspension(d) or complete_operator_day(d,op.groups,now,previous) for d in candidates):
         await mirror()
         # A usable fallback is better than a newly incomplete direct feed.
         if any(d.get('sourceKind') in ('public-mirror','dtek-mirror') for d in candidates):
@@ -124,6 +128,7 @@ async def refresh(session,region,op,monitor=None):
         if not candidate_error(data,previous,now):
             data["checkedAt"]=int(now_kyiv().timestamp())
             data["scheduleSuspended"]=suspension(data)
+            if data["scheduleSuspended"]:data["fact"]["data"]={}
             data["revision"]=revision(data)
             store(region,data)
             finish(REGION,True,publication=timestamp(data))
@@ -187,7 +192,8 @@ async def schedule(request):
     region=request.match_info["region"]
     if region not in OPS:
         return reply({"error":"Невідомий регіон"},404)
-    wire=REGIONAL_CACHE.wire(region)
+    manual=effective(CACHE,region,REGIONAL_CACHE.read(region),now_kyiv()) if notice_path(CACHE,region).is_file() else None
+    wire=Entry((0,0,0,0,0),manual).wire() if manual is not None else REGIONAL_CACHE.wire(region)
     if wire is None:
         return reply({"error":"Графік ще недоступний"},503)
     raw,etag,checked=wire

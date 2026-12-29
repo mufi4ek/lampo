@@ -27,6 +27,8 @@ class Entry:
             checked = checked_at(data)
             data.pop("checkedAt", None)
             data["scheduleSuspended"] = suspension(data)
+            if data["scheduleSuspended"]:
+                data["fact"] = dict(data["fact"], data={})
             data["revision"] = revision(data)
             raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             self.response = raw, '"' + hashlib.sha256(raw).hexdigest() + '"', checked

@@ -40,10 +40,12 @@ def normalize(region, schedules, source, now):
         if groups:
             key = str(int(datetime.combine(day,time(),KYIV).timestamp()))
             days[key] = groups
-            if schedule.updated_at:
-                updates.append(schedule.updated_at.astimezone(KYIV))
+        if schedule.updated_at:
+            updates.append(schedule.updated_at.astimezone(KYIV))
     if not days:
-        raise ValueError("No published schedule")
+        from reliability import suspension
+        if not updates or not suspension({"attention":{"text":"\n".join(notes)}}):
+            raise ValueError("No published schedule")
     return {"regionId":region,"source":source,
             "fact":{"update":max(updates).strftime(STAMP) if updates else "", "data":days},
             "attention":{"text":"\n".join(notes)[:2400]} if notes else None,

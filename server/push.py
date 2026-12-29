@@ -117,7 +117,7 @@ def clean_pref(p):
     return result
 
 def fresh(data,now):
-    if not data or not data.get("lastUpdateStatus",{}).get("ok") or not has_today(data,now):return False
+    if not data or not data.get("lastUpdateStatus",{}).get("ok") or not (suspension(data) or has_today(data,now)):return False
     checked=checked_at(data)
     if checked and not 0<=now.timestamp()-checked<=1800:return False
     stamp=timestamp(data)
@@ -143,9 +143,11 @@ def events(data,old,p,now):
     group=p["group"]
     if not fresh(data,now):return
     t=notice(data)
-    if p.get("emergency") and emergency(t):
+    if p.get("emergency") and (suspension(data) or emergency(t)):
         yield ("emergency",hashlib.sha256(t.encode()).hexdigest(),"Повідомлення оператора",t[:700],1800)
     if suspension(data):return
+    if suspension(old) and p.get("changes"):
+        yield ("change",str(int(timestamp(data)*1000)),"Графіки відновлено","Знову доступний актуальний план оператора.",1800)
     if old and timestamp(old)>0 and not suspension(old) and old.get("lastUpdateStatus",{}).get("ok"):
         summary=change_summary(old,data,group,now) if p.get("changes") else ""
         if summary and (summary[0]!="Відключення скасовано" or p.get("cancel",True)):
