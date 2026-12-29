@@ -13,8 +13,8 @@ NATIVE = re.compile(r"(?:^|/)lib/([^/]+)/[^/]+\.so$")
 
 def check(manifest, config, aab, apk):
     root = ET.parse(manifest).getroot()
-    expected = {"package": "ua.lampa.app", ANDROID + "versionCode": "201",
-                ANDROID + "versionName": "2.0.0-beta6"}
+    expected = {"package": "ua.lampa.app", ANDROID + "versionCode": "202",
+                ANDROID + "versionName": "2.0.0-beta7"}
     for key, value in expected.items():
         if root.get(key) != value:
             raise ValueError("Unexpected AAB manifest field: " + key)
@@ -27,8 +27,8 @@ def check(manifest, config, aab, apk):
     app = root.find("application")
     if app is None or app.get(ANDROID + "usesCleartextTraffic") != "false":
         raise ValueError("Cleartext policy missing")
-    report = {"package": expected["package"], "versionCode": 201,
-              "versionName": "2.0.0-beta6", "minSdk": 26, "targetSdk": 36}
+    report = {"package": expected["package"], "versionCode": 202,
+              "versionName": "2.0.0-beta7", "minSdk": 26, "targetSdk": 36}
     with zipfile.ZipFile(aab) as bundle, zipfile.ZipFile(apk) as package:
         if bundle.testzip() or package.testzip():
             raise ValueError("Corrupt ZIP entry")

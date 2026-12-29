@@ -897,17 +897,15 @@ public class MainActivity extends Activity {
   int scheduled=j.optInt("scheduledState");String msg=scheduled==Schedule.OFF?j.optInt("on")+" повідомили, що світло є попри графік.":scheduled==Schedule.ON?j.optInt("off")+" повідомили про відсутність світла попри графік.":"За повідомленнями користувачів.";
   long stamp=j.optLong("lastUpdated",0);if(stamp>0)msg+=" · "+Instant.ofEpochSecond(stamp).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"));return msg;
  }
- private TextView reportButton(String label,Runnable click){TextView v=action(label,click);v.setTextSize(13);v.setMinHeight(dp(64));v.setPadding(dp(8),dp(10),dp(8),dp(10));v.setGravity(Gravity.CENTER);v.setFocusable(true);return v;}
- private TextView reportLink(String label,Runnable click){TextView v=text(label,13,AMBER,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(6),dp(8),dp(6));v.setMinHeight(dp(44));v.setFocusable(true);v.setBackground(shape(0xff303137,10));v.setOnClickListener(w->click.run());return v;}
+ private TextView reportButton(String label,Runnable click){TextView v=action(label,click);v.setTextSize(13);v.setMinHeight(dp(48));v.setPadding(dp(7),dp(8),dp(7),dp(8));v.setGravity(Gravity.CENTER);v.setFocusable(true);return v;}
+ private TextView reportLink(String label,Runnable click){TextView v=text(label,13,AMBER,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(6),dp(8),dp(6));v.setMinHeight(dp(44));v.setFocusable(true);v.setOnClickListener(w->click.run());return v;}
+ private CharSequence voteSpan8(String title,int ink){int at=title.indexOf('\uFFFC');if(at<0)return title;android.text.SpannableString out=new android.text.SpannableString(title);int size=dp(13);android.graphics.drawable.Drawable icon=new android.graphics.drawable.Drawable(){final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);public void draw(android.graphics.Canvas canvas){android.graphics.Rect b=getBounds();canvas.save();canvas.translate(b.left,b.top);canvas.scale(b.width()/24f,b.height()/24f);p.setColor(ink);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(2);p.setStrokeCap(android.graphics.Paint.Cap.ROUND);canvas.drawCircle(12,7,3,p);canvas.drawArc(5,12,19,26,180,180,false,p);canvas.restore();}public void setAlpha(int a){p.setAlpha(a);}public void setColorFilter(android.graphics.ColorFilter f){p.setColorFilter(f);}public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}};icon.setBounds(0,0,size,size);out.setSpan(new android.text.style.ImageSpan(icon,android.text.style.ImageSpan.ALIGN_BASELINE),at,at+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);return out;}
  private void paintVote(TextView view,JSONObject j,String key,int state,boolean selected,boolean pending){
-  String label=state==Schedule.ON?"Є світло":"Немає світла",count=ReportFormatter.voteCount201(j,key),subtitle=selected?"Твій голос · "+count:count;
-  String signature=label+"|"+subtitle+"|"+pending;if(signature.equals(view.getTag()))return;view.setTag(signature);
-  GradientDrawable bg=shape(tint(state),14);bg.setStroke(dp(selected?2:1),selected?scheduleInk(state):surface(0xff45464d));view.setBackground(bg);
-  android.text.SpannableString text=new android.text.SpannableString(label+"\n"+subtitle);
-  text.setSpan(new android.text.style.RelativeSizeSpan(.83f),label.length()+1,text.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-  text.setSpan(new android.text.style.ForegroundColorSpan(fg(selected?color(state):DIM)),label.length()+1,text.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-  view.setText(text);view.setTextColor(fg(color(state)));view.setSelected(selected);view.setEnabled(!pending);
-  view.setContentDescription(label+", "+subtitle+(selected?". Повторне натискання скасовує":""));view.animate().cancel();view.setAlpha(pending?.6f:1f);
+  String label=state==Schedule.ON?"Є світло":"Немає",title=ReportFormatter.voteTitle8(label,j,key);
+  String signature=title+"|"+selected+"|"+pending;if(signature.equals(view.getTag()))return;view.setTag(signature);
+  GradientDrawable bg=shape(selected?tint(state):0xff292b32,12);if(selected)bg.setStroke(dp(1),scheduleInk(state));view.setBackground(bg);
+  view.setText(voteSpan8(title,fg(color(state))));view.setTextColor(fg(color(state)));view.setSelected(selected);view.setEnabled(!pending);
+  view.setContentDescription(label+", "+ReportFormatter.voteCount201(j,key)+(selected?", твій голос. Повторне натискання скасовує":""));view.animate().cancel();view.setAlpha(pending?.6f:1f);
  }
  private String ownVoteTime(JSONObject j){long e=j==null?0:j.optLong("myExpiresAt",j.optLong("myUpdated",0)>0?j.optLong("myUpdated",0)+1800:0);return e>0?"Діє до "+Instant.ofEpochSecond(e).atZone(Schedule.ZONE).format(DateTimeFormatter.ofPattern("HH:mm")):"Голос активний";}
  private void updateReportCard(String key){
@@ -919,7 +917,7 @@ public class MainActivity extends Activity {
    boolean folded=reportOwnPanel.getVisibility()==View.VISIBLE;
    if(folded!=voted&&reportCardView.getParent()==root)Motion.expand(reportCardView);
    reportOwnPanel.setVisibility(voted?View.VISIBLE:View.GONE);reportControls8.setVisibility(voted?View.GONE:View.VISIBLE);
-   if(voted){int state="on".equals(own)?Schedule.ON:Schedule.OFF;reportOwnPanel.setBackground(shape(tint(state),14));reportOwnTitle.setTextColor(fg(color(state)));setTextIfDifferent(reportOwnTitle,ReportFormatter.ownLabel201(own));setTextIfDifferent(reportOwnTime,ownVoteTime(j));}
+   if(voted){int state="on".equals(own)?Schedule.ON:Schedule.OFF;reportOwnPanel.setBackground(shape(0xff292b32,12));reportOwnTitle.setTextColor(fg(color(state)));setTextIfDifferent(reportOwnTitle,ReportFormatter.ownLabel201(own));setTextIfDifferent(reportOwnTime,ownVoteTime(j));}
   }
   if(key.equals(reportDetailKey)&&reportDetailSummary!=null){
    paintVote(reportDetailOn,j,"on",Schedule.ON,"on".equals(own),pending);paintVote(reportDetailOff,j,"off",Schedule.OFF,"off".equals(own),pending);
@@ -935,11 +933,11 @@ public class MainActivity extends Activity {
   reportsWorker.execute(()->{JSONObject result;try{result=apiPost("/reports",new JSONObject().put("region",r).put("group",g).put("token",token).put("state",state));}catch(Exception e){result=new JSONObject();try{result.put("failed",true).put("reason",Reliability.reason(e)).put("feedback",actionFailure(e,"Не вдалося надіслати повідомлення"));}catch(Exception ignored){}}final JSONObject value=result;runOnUiThread(()->{if(isDestroyed())return;reportPending.remove(key);reportChecked.put(key,SystemClock.elapsedRealtime());if(reportCache.size()>100){reportCache.clear();reportChecked.clear();}if(value.optBoolean("failed")){reportStale125.add(key);}else reportStale125.remove(key);if(!value.optBoolean("failed")||!reportCache.containsKey(key))reportCache.put(key,value);updateReportCard(key);if(!value.optBoolean("failed")){if(state.equals("clear"))prefs.edit().remove("communityVote_"+key).remove("communityVoteState_"+key).apply();CommunityAlerts.observe(this,r,g,value);}if(!state.equals("read"))actionFeedback(value.optBoolean("failed")?value.optString("feedback","Не вдалося надіслати повідомлення"):state.equals("clear")?"Голос скасовано":"Повідомлення враховано");});});
  }
  void communityCard(JSONObject entry){
-  String r=entry.optString("region"),g=entry.optString("group"),key=reportKey(r,g);reportCardKey=key;reportCardView=panel();reportCardView.setPadding(dp(12),dp(10),dp(12),dp(10));
-  LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);LinearLayout labels=column();add(labels,text("Є світло зараз?",16,TEXT,true),0);add(labels,text("За даними спільноти",11,DIM,false),2);weighted(head,labels,0);TextView detail=reportLink("Деталі",()->community(entry));head.addView(detail,new LinearLayout.LayoutParams(-2,-2));add(reportCardView,head,0);
-  LinearLayout controls=row();reportControls8=controls;reportOn=reportButton("Є світло",()->vote(r,g,"on"));reportOff=reportButton("Немає світла",()->vote(r,g,"off"));weighted(controls,reportOn,0);weighted(controls,reportOff,7);add(reportCardView,controls,9);
-  reportOwnPanel=row();reportOwnPanel.setGravity(Gravity.CENTER_VERTICAL);reportOwnPanel.setPadding(dp(10),dp(8),dp(8),dp(8));LinearLayout ownLabels=column();reportOwnTitle=text("",14,TEXT,true);reportOwnTime=text("",11,DIM,false);add(ownLabels,reportOwnTitle,0);add(ownLabels,reportOwnTime,3);weighted(reportOwnPanel,ownLabels,0);TextView change=reportLink("Змінити",()->community(entry));reportOwnPanel.addView(change,new LinearLayout.LayoutParams(-2,-2));reportOwnPanel.setVisibility(View.GONE);add(reportCardView,reportOwnPanel,9);
-  reportSummary=text("",12,DIM,false);add(reportCardView,reportSummary,8);add(reportCardView,reportLink("Історія голосів",()->voteHistory126(entry)),8);add(root,reportCardView,9);
+  String r=entry.optString("region"),g=entry.optString("group"),key=reportKey(r,g);reportCardKey=key;reportCardView=panel();reportCardView.setPadding(dp(12),dp(9),dp(12),dp(10));
+  LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);weighted(head,text("Є світло зараз?",15,TEXT,true),0);TextView detail=reportLink("Деталі",()->community(entry));head.addView(detail,new LinearLayout.LayoutParams(-2,-2));add(reportCardView,head,0);
+  LinearLayout controls=row();reportControls8=controls;reportOn=reportButton("Є світло",()->vote(r,g,"on"));reportOff=reportButton("Немає",()->vote(r,g,"off"));weighted(controls,reportOn,0);weighted(controls,reportOff,7);add(reportCardView,controls,4);
+  reportOwnPanel=row();reportOwnPanel.setGravity(Gravity.CENTER_VERTICAL);reportOwnPanel.setPadding(dp(10),dp(8),dp(8),dp(8));LinearLayout ownLabels=column();reportOwnTitle=text("",14,TEXT,true);reportOwnTime=text("",11,DIM,false);add(ownLabels,reportOwnTitle,0);add(ownLabels,reportOwnTime,3);weighted(reportOwnPanel,ownLabels,0);TextView change=reportLink("Змінити",()->community(entry));reportOwnPanel.addView(change,new LinearLayout.LayoutParams(-2,-2));reportOwnPanel.setVisibility(View.GONE);add(reportCardView,reportOwnPanel,4);
+  reportSummary=text("",12,DIM,false);add(reportCardView,reportSummary,8);add(reportCardView,reportLink("Історія голосів",()->voteHistory126(entry)),4);add(root,reportCardView,9);
   updateReportCard(key);loadReports(r,g,"read",true);
  }
  private void voteHistory126(JSONObject entry){
@@ -960,7 +958,7 @@ public class MainActivity extends Activity {
   Dialog dialog=sheet("Є світло зараз?","Підчерга "+g.replace("GPV","")+" · Дані спільноти",l->{
    reportDetailSummary=text("Завантаження…",13,DIM,false);add(l,reportDetailSummary,10);
    reportDetailOwn=text("",14,TEXT,true);reportDetailOwn.setVisibility(View.GONE);add(l,reportDetailOwn,8);
-   LinearLayout controls=row();reportDetailOn=reportButton("Є світло",()->vote(r,g,"on"));reportDetailOff=reportButton("Немає світла",()->vote(r,g,"off"));weighted(controls,reportDetailOn,0);weighted(controls,reportDetailOff,8);add(l,controls,10);
+   LinearLayout controls=row();reportDetailOn=reportButton("Є світло",()->vote(r,g,"on"));reportDetailOff=reportButton("Немає",()->vote(r,g,"off"));weighted(controls,reportDetailOn,0);weighted(controls,reportDetailOff,8);add(l,controls,10);
    reportDetailClear=reportLink("Скасувати мій голос",()->loadReports(r,g,"clear",true));reportDetailClear.setVisibility(View.GONE);add(l,reportDetailClear,8);
    LinearLayout links=row();weighted(links,reportLink("Історія голосів",()->voteHistory126(entry)),0);weighted(links,reportLink("Статус будинку",()->houseStatus(entry)),8);add(l,links,14);
    add(l,text("Голоси стосуються всієї підчерги й не змінюють офіційний графік.",12,DIM,false),10);
