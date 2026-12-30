@@ -7,8 +7,8 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 from normalize import KYIV, STAMP
 
-VERSION = "0.2"
-AGENT = "LampoDataEngine/0.2 (+https://github.com/mufi4ek/lampo)"
+VERSION = "0.3"
+AGENT = "LampoDataEngine/0.3 (+https://github.com/mufi4ek/lampo)"
 DTEK = {"kyiv":"kem", "kyiv-region":"krem", "odesa":"oem", "dnipro":"dnem", "cek":"dnem"}
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -152,6 +152,6 @@ def rank_candidates(candidates,groups,now,previous):
                 if any(known(value) and not known(new.get(date,{}).get(group,{}).get(hour)) for hour,value in row.items()):return False
         return True
     def score(data):
-        return (suspension(data),coverage(data,groups,now)==24*len(groups),
+        return (suspension(data) and data.get("sourceOrigin")=="official",coverage(data,groups,now)==24*len(groups),
                 coverage(data,groups,now),data.get("sourceKind")=="operator",timestamp(data))
     return sorted((d for d in candidates if not excluded_schedule(d) and preserves(d) and (suspension(d) or coverage(d,groups,now)>0)),key=score,reverse=True)
