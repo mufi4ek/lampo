@@ -1,4 +1,4 @@
-import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable} from "./core.mjs";
+import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable,suspended,scheduleMessage} from "./core.mjs";
 const $=id=>document.getElementById(id), key="lampo-pwa-v1";
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
@@ -32,10 +32,11 @@ function render(){
  const out=$("schedule");out.replaceChildren();const p=places[index];if(!p){out.append(node("p","Додай область і підчергу.","muted"));return;}
  const v=cached.get(p.region),data=v?.data,now=Date.now(),k=kyiv(now),state=freshness(data,p.region,v?.checked,now,navigator.onLine&&!failed.has(p.region));
  const panel=node("section","","panel");panel.append(node("h2",p.label));
- panel.append(node("p",({current:"Графік перевірено",stale:"Збережений / неперевірений графік",suspended:"Оператор призупинив графіки",missing:"Графік недоступний"})[state],state==="current"?"muted":"warning"));
- if(data){panel.append(node("p","Оператор: "+(data.fact.update||data.fact.updateFact||"невідомо")+" · Перевірка: "+(v.checked?new Date(v.checked).toLocaleString("uk-UA",{timeZone:"Europe/Kyiv"}):"невідома"),"muted"));if(data.attention?.text)panel.append(node("p",String(data.attention.text),"warning"));}
+ panel.append(node("p",scheduleMessage(data,state,slots(data,p.group,k.day).some(Boolean)),state==="current"?"muted":"warning"));
+ if(data){panel.append(node("p","Оператор: "+(data.fact.update||data.fact.updateFact||"невідомо")+" · Перевірка: "+(v.checked?new Date(v.checked).toLocaleString("uk-UA",{timeZone:"Europe/Kyiv"}):"невідома"),"muted"));if(data.attention?.text&&data.sourceOrigin!=="third-party-mirror")panel.append(node("p",String(data.attention.text),"warning"));}
  for(const [day,title] of [[k.day,"Сьогодні"],[nextDay(k.day),"Завтра"]]){
  const a=slots(data,p.group,day),block=node("section","","panel");block.append(node("h2",title+" · "+day));
+ if(suspended(data)){block.append(node("p",state==="suspended"?"Планові інтервали наразі не діють.":"Чинність планових інтервалів не підтверджено.","warning"));out.append(block);continue;}
  if(!a.some(Boolean)){block.append(node("p","Графік для цієї підчерги не опубліковано або відсутній.","muted"));out.append(block);continue;}
  const grid=node("div","","grid");a.forEach((s,i)=>{const n=node("div",clock(i),"cell s"+s+(state==="current"&&day===k.day&&i===k.hour*2+Math.floor(k.minute/30)?" active":""));n.setAttribute("aria-label",clock(i)+" – "+clock(i+1)+": "+names[s]);grid.append(n);});block.append(grid);
  for(const run of intervals(a)){const r=node("div","","range");r.append(node("span",clock(run.start)+"–"+clock(run.end)),node("span",names[run.state]));block.append(r);}out.append(block);}

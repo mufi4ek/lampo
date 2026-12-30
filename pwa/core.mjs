@@ -19,21 +19,40 @@ export function publication(data){
  const [_,d,mo,y,h,mi]=m, wall=Date.UTC(+y,+mo-1,+d,+h,+mi);
  const day=y+"-"+mo+"-"+d;
  // Kyiv modern offsets; select earlier occurrence for an ambiguous fall-back hour.
- for(const offset of [3,2]){const ms=wall-offset*3600000, p=kyiv(ms);if(p.day===day&&p.hour===+h&&p.minute===+mi)return ms;}return 0;
+ for(const offset of [3,2]){const ms=wall-offset*3600000, p=kyiv(ms);if(p.day===day&&p.hour===+h&&p.minute===+mi){
+  const notice=data?.sourceOrigin==="official"?data?.operationalNotice?.publishedAt:0;
+  return Number.isSafeInteger(notice)&&notice>0&&Number.isSafeInteger(notice*1000)?Math.max(ms,notice*1000):ms;
+ }}return 0;
 }
 export function usable(data,region){return data?.regionId===region&&data.fact?.data&&typeof data.fact.data==="object"&&!Array.isArray(data.fact.data)&&publication(data)>0;}
 export function suspended(data){
- if(data?.scheduleSuspended===true)return true;
- const t=String(data?.attention?.text||"").toLowerCase();
- return /аварійн|екстрен/.test(t)&&/графік/.test(t)&&/не діють|скасовано|не застосовуються|призупинено/.test(t)&&!/за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован/.test(t);
+ const status=data?.dataStatus;
+ if(status&&typeof status==="object")return data.sourceOrigin==="official"&&(status.mode==="emergency"||data.scheduleSuspended===true||status.mode==="unknown"&&!!data.operationalNotice);
+ // Older API: only the explicit server flag, never untrusted free text.
+ return data?.scheduleSuspended===true&&data.sourceOrigin!=="third-party-mirror";
 }
 export function freshness(data,region,checked,now=Date.now(),online=true){
  if(!usable(data,region))return "missing";
- if(suspended(data))return "suspended";
- const stamp=publication(data),st=data.lastUpdateStatus;
+ const stamp=publication(data),st=data.lastUpdateStatus,status=data.dataStatus;
+ const valid=online&&st?.ok!==false&&st?.status!=="error"&&Number.isFinite(checked)&&checked>0&&checked<=now+300000&&now-checked<1800000&&stamp<=now+300000&&now-stamp<86400000;
+ if(!valid||status?.freshness==="stale"||status?.freshness==="unavailable")return "stale";
+ if(suspended(data)){
+  const notice=data.operationalNotice;
+  if(status&&status.mode!=="emergency")return "stale";
+  const published=notice?Number(notice.publishedAt)*1000:stamp;
+  return Number.isFinite(published)&&published>0&&published<=now+300000&&now-published<21600000?"suspended":"stale";
+ }
+ if(status&&status.mode!=="scheduled")return "stale";
  const today=kyiv(now).day;
  const hasToday=Object.entries(data.fact.data).some(([k,g])=>{const n=Number(k)*1000;return Number.isFinite(n)&&Math.abs(n)<=8640000000000000&&kyiv(n).day===today&&g&&Object.values(g).some(h=>h&&typeof h==="object"&&Object.keys(h).length>0);});
- return !online||!hasToday||st?.ok===false||st?.status==="error"||!Number.isFinite(checked)||checked<=0||checked>now+300000||now-checked>1800000||stamp>now+300000||now-stamp>86400000?"stale":"current";
+ return hasToday?"current":"stale";
+}
+export function scheduleMessage(data,state,hasSlots){
+ if(state==="suspended")return "Екстрені відключення · планові графіки не діють";
+ if(state==="stale"&&suspended(data))return "Останнє повідомлення про екстрені відключення · актуальність не підтверджено";
+ if(state==="stale"&&!hasSlots)return "Немає актуального графіка";
+ if(state==="current"&&!hasSlots)return "Графік для цієї підчерги ще не опубліковано";
+ return ({current:"Графік перевірено",stale:"Збережений / неперевірений графік",missing:"Графік недоступний"})[state]||"Немає даних";
 }
 export function acceptResponse(status,data,headers,region,old,now=Date.now()){
  const etag=headers.get("ETag")||"", rawChecked=headers.get("X-Lampo-Checked-At");

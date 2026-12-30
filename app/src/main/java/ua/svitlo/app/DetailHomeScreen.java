@@ -24,7 +24,7 @@ final class DetailHomeScreen {
   if(entry!=null&&!entry.optBoolean("groupOnly",false)&&entry.optLong("addressChecked",0)>0&&System.currentTimeMillis()-entry.optLong("addressChecked",0)>30L*86400000){final int n=selected;TextView recheck=host.text("Давно не перевіряли підчергу · Перевірити ›",12,AMBER,true);recheck.setPadding(0,host.dp(8),0,host.dp(8));recheck.setOnClickListener(v->host.recheckAddress(n,entry));host.add(root,recheck,6);}
   ZonedDateTime now=ZonedDateTime.now(Schedule.ZONE);int idx=now.getHour()*2+now.getMinute()/30;int[] a=new int[96];System.arraycopy(host.slots(now.toLocalDate()),0,a,0,48);System.arraycopy(host.slots(now.toLocalDate().plusDays(1)),0,a,48,48);String freshness=Reliability.freshness(data,region,fetched,System.currentTimeMillis());host.lastVisualKey=host.visualKey();boolean offline=!Reliability.validatedInternet127(host);boolean cachedToday=ScheduleWindow.hasData(Arrays.copyOf(a,48));boolean cachedPlan=Reliability.unverified131(host,freshness)&&Reliability.showSaved131(data,region,Arrays.copyOf(a,48))&&!Reliability.suspended(data);int state=(("current".equals(freshness)&&!Reliability.suspended(data))||cachedPlan)?a[idx]:Schedule.UNKNOWN;
   if(offline){LinearLayout warning=host.panel();warning.setBackground(host.shape(0xff393324,14));host.add(warning,host.text("Немає інтернету. Зміни графіка можуть надійти із затримкою.",13,AMBER,true),0);if(Reliability.suspended(data))host.add(warning,host.text("За останніми даними оператор призупинив графіки. Інтервали нижче лише планові.",12,DIM,false),4);host.add(root,warning,10);}
-  String headline=Reliability.suspended(data)?"Графік не діє":!cachedPlan&&"stale".equals(freshness)?"Графік застарів":state==Schedule.ON?"Світло є":state==Schedule.OFF?"Світла немає":state==Schedule.MAYBE?"Можливе відключення":"Графік недоступний";
+  String headline=Reliability.suspended(data)?Reliability.emergencyTitle(offline?"stale":freshness):!cachedPlan&&"stale".equals(freshness)?"Графік застарів":state==Schedule.ON?"Світло є":state==Schedule.OFF?"Світла немає":state==Schedule.MAYBE?"Можливе відключення":"Графік недоступний";
   LinearLayout hero=host.column();hero.setPadding(host.dp(16),host.dp(14),host.dp(16),host.dp(14));hero.setBackground(state==Schedule.ON?host.gradient(0xff1e5436,0xff133524,20):state==Schedule.OFF?host.gradient(0xff661c26,0xff370c16,20):host.shape(PANEL,20));
   LinearLayout heroHeading=host.row();host.fixed(heroHeading,new Glyph(host,host.theme,state==Schedule.OFF?"off":state==Schedule.UNKNOWN?"info":"bulb",host.color(state)),32,32,0);host.weighted(heroHeading,host.text(headline,22,TEXT,true),10);
   if(cachedPlan){TextView mark=host.text("!",14,AMBER,true);mark.setContentDescription("Графік не оновлено");host.fixed(heroHeading,mark,20,24,4);mark.setOnClickListener(v->host.sheet("Графік не оновлено","Показано останній збережений план. Перевірка відбувається у фоні.",l->host.add(l,host.sheetButton("Оновити",true,()->host.refresh(true,false)),8)));}host.add(hero,heroHeading,0);
@@ -42,7 +42,7 @@ final class DetailHomeScreen {
    host.add(hero,host.text("Час наступної зміни невідомий",12,DIM,false),6);
   }else host.add(hero,host.text("Немає підтвердженого інтервалу",12,DIM,false),5);
    host.add(root,hero,12);
-   if(!offline&&!cachedPlan&&!"current".equals(freshness))host.add(root,host.text("suspended".equals(freshness)?"Планові інтервали нижче можуть не діяти.":"Збережений графік · перевір актуальність",13,AMBER,true),8);
+   if(!offline&&!cachedPlan&&!"current".equals(freshness))host.add(root,host.text("suspended".equals(freshness)?"Планові графіки наразі не діють.":Reliability.suspended(data)?"Останнє повідомлення оператора не підтверджено.":"Збережений графік · перевір актуальність",13,AMBER,true),8);
    int blockStart=root.getChildCount();
   if(entry!=null&&!host.simpleHome()&&host.visibleBlock("community"))host.communityCard(entry);
   host.captureBlock("community",blockStart);blockStart=root.getChildCount();
@@ -57,3 +57,4 @@ final class DetailHomeScreen {
 
  }
 }
+
