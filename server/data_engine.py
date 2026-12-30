@@ -1,5 +1,8 @@
 """First-party Lampo schedule adapters. No user addresses or authentication data."""
+import asyncio
 import json
+import weakref
+from email.utils import parsedate_to_datetime
 import re
 import time
 from datetime import datetime, timedelta, time as midnight
@@ -8,25 +11,22 @@ from urllib.robotparser import RobotFileParser
 from normalize import KYIV, STAMP, timestamp, has_today, should_replace
 from reliability import confirmed_suspension, notice_suspends
 import regional_adapters as regional
+from adaptive_decoder import decode, decode_all
+from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.5"
+VERSION = "0.6"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
-DTEK = {"kyiv":"kem", "kyiv-region":"krem", "odesa":"oem", "dnipro":"dnem", "cek":"dnem"}
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
 ROBOTS = {}
+HOST_BACKOFF = {}
+LOOP_GATES = weakref.WeakKeyDictionary()
 
 class SourceRejected(ValueError):
-    def __init__(self, code):
+    def __init__(self, code, retry_after=0):
         super().__init__(code)
         self.code = code
-
-def sources(region):
-    result = []
-    if region in DTEK:
-        result.append(("engine:dtek", "ДТЕК · Lampo", f"https://www.dtek-{DTEK[region]}.com.ua/ua/shutdowns"))
-    if region in regional.SOURCES:result.append(regional.SOURCES[region])
-    return result
+        self.retry_after = retry_after
 
 def day_key(day):
     return str(int(datetime.combine(day, midnight(), KYIV).timestamp()))
@@ -49,18 +49,14 @@ def envelope(region, source, days, update, now, notice=None, source_id="engine:d
 def hours(cells):
     return {str(i+1):"s"+"".join(cells[i*2:i*2+2]) for i in range(24)}
 
-def assignment(page, name):
-    """Only decode JSON values, never evaluate upstream JavaScript."""
-    match = re.search(r"\bDisconSchedule\s*\.\s*"+re.escape(name)+r"\s*=\s*", page)
-    if not match:
-        return None
-    return json.JSONDecoder().raw_decode(page,match.end())[0]
+def assignment(page,name):
+    return decode(page,name)
 
-def parsed_notice(page, now):
+def parsed_notice(page, now, decoded=None):
     # Accept only a structured, dated operator notice; undated banners/HTML
     # cannot establish the regional operating mode.
     try:
-        raw=assignment(page,"attention")
+        raw=assignment(page,"attention") if decoded is None else decoded.get("attention")
         if not isinstance(raw,dict):
             return None
         text=raw.get("text")
@@ -79,9 +75,11 @@ def parse_dtek(region, page, groups, now):
     if region not in DTEK:
         raise SourceRejected("unknown_region")
     now=now.astimezone(KYIV)
-    notice=parsed_notice(page,now)
+    try:decoded,broken=decode_all(page)
+    except (ValueError,RecursionError):raise SourceRejected("invalid_schedule_payload") from None
+    notice=parsed_notice(page,now,decoded)
     try:
-        fact=assignment(page,"fact")
+        fact=decoded.get("fact")
         if not isinstance(fact,dict):
             raise ValueError()
         update=datetime.strptime(fact.get("update") or fact.get("updateFact"),STAMP).replace(tzinfo=KYIV)
@@ -120,10 +118,18 @@ def parse_dtek(region, page, groups, now):
         update=datetime.fromtimestamp(notice["publishedAt"],KYIV)
     return envelope(region,"ДТЕК · Lampo",days,update,now,notice)
 
+def retry_delay(value):
+    try:
+        seconds=int(value)
+    except (TypeError,ValueError):
+        try:seconds=int(parsedate_to_datetime(value).timestamp()-time.time())
+        except (TypeError,ValueError,OverflowError,AttributeError):seconds=0
+    return max(0,min(3600,seconds))
+
 async def read_bounded(session,url,limit=MAX_BYTES):
     async with session.get(url,headers={"User-Agent":AGENT,"Accept":"application/json,text/html,text/plain"},allow_redirects=False) as response:
         if response.status==404 and url.endswith("/robots.txt"):return "User-agent: *\nDisallow:"
-        if response.status!=200:raise SourceRejected("http_"+str(response.status))
+        if response.status!=200:raise SourceRejected("http_"+str(response.status),retry_delay(response.headers.get("Retry-After")))
         data=bytearray()
         async for part in response.content.iter_chunked(16384):
             data.extend(part)
@@ -151,12 +157,32 @@ async def permitted(session,url):
 
 REFERENCE_CACHE={}
 async def approved_read(session,url):
-    if not await permitted(session,url):
-        policy=ROBOTS.get(urlsplit(url).netloc)
-        reason=policy[2] if policy and len(policy)>2 and policy[2] else "robots_disallowed_or_rate_limited"
-        if policy:ROBOTS[urlsplit(url).netloc]=(policy[0],policy[1],reason)
-        raise SourceRejected(reason)
-    return await read_bounded(session,url)
+    host=urlsplit(url).netloc.lower()
+    loop=asyncio.get_running_loop()
+    gates=LOOP_GATES.setdefault(loop,{})
+    gate=gates.setdefault(host,{"lock":asyncio.Lock(),"last":0.0})
+    async with gate["lock"]:
+        now=time.monotonic()
+        blocked=HOST_BACKOFF.get(host)
+        if blocked and now<blocked[0]:raise SourceRejected(blocked[1])
+        if not await permitted(session,url):
+            policy=ROBOTS.get(host)
+            reason=policy[2] if policy and len(policy)>2 and policy[2] else "robots_disallowed_or_rate_limited"
+            if policy:ROBOTS[host]=(policy[0],policy[1],reason)
+            raise SourceRejected(reason)
+        policy=ROBOTS.get(host)
+        if policy and policy[1]:
+            delay=policy[1].crawl_delay("LampoDataEngine") or 0
+            wait=gate["last"]+delay-time.monotonic()
+            if wait>0:await asyncio.sleep(wait)
+        gate["last"]=time.monotonic()
+        try:
+            return await read_bounded(session,url)
+        except SourceRejected as exc:
+            if exc.code in ("http_403","http_429","http_503"):
+                minimum=900 if exc.code=="http_403" else 300
+                HOST_BACKOFF[host]=(time.monotonic()+max(minimum,exc.retry_after),exc.code)
+            raise
 
 async def reference(session,url,parse):
     value=REFERENCE_CACHE.get(url)
@@ -168,23 +194,29 @@ async def reference(session,url,parse):
     return parsed
 
 async def fetch(session,region,key,url,groups,now):
-    if not any(key==k and url==u for k,_,u in sources(region)):
-        raise SourceRejected("unknown_source")
+    spec=source_spec(region,key,url)
+    if spec is None:raise SourceRejected("unknown_source")
+    async def read(url):
+        if not spec.allows(url):raise SourceRejected("unknown_source")
+        return await approved_read(session,url)
+    async def ref(url,parse):
+        if not spec.allows(url):raise SourceRejected("unknown_source")
+        return await reference(session,url,parse)
     if key=="engine:mykolaiv":
-        queues=await reference(session,regional.MK_QUEUES,lambda raw:regional.mk_queues(raw,groups))
-        times=await reference(session,regional.MK_TIMES,regional.mk_times)
-        return regional.parse_mykolaiv(await approved_read(session,url),queues,times,now)
+        queues=await ref(regional.MK_QUEUES,lambda raw:regional.mk_queues(raw,groups))
+        times=await ref(regional.MK_TIMES,regional.mk_times)
+        return regional.parse_mykolaiv(await read(url),queues,times,now)
     if key=="engine:lviv":
-        today=await approved_read(session,url)
-        try:tomorrow=await approved_read(session,regional.LV_TOMORROW)
+        today=await read(url)
+        try:tomorrow=await read(regional.LV_TOMORROW)
         except (ValueError,OSError,TimeoutError):tomorrow=None
         return regional.parse_lviv(today,tomorrow,groups,now)
     if key=="engine:chernivtsi":
-        today=await approved_read(session,url)
-        try:tomorrow=await approved_read(session,regional.CV_TOMORROW)
+        today=await read(url)
+        try:tomorrow=await read(regional.CV_TOMORROW)
         except (ValueError,OSError,TimeoutError):tomorrow=None
         return regional.parse_chernivtsi(today,tomorrow,groups,now)
-    return parse_dtek(region,await approved_read(session,url),groups,now)
+    return parse_dtek(region,await read(url),groups,now)
 
 def excluded_schedule(data):
     """Do not publish legacy YASNO schedules; address lookup is not affected."""
@@ -197,7 +229,10 @@ def policy_blocked_hosts(provider):
     """Do not let a legacy adapter bypass a recent denial from an owned source."""
     now=time.monotonic()
     for host in getattr(provider,"hosts",()) or ():
-        cached=ROBOTS.get(str(host).lower())
+        host=str(host).lower()
+        blocked=HOST_BACKOFF.get(host)
+        if blocked and now<blocked[0]:return True
+        cached=ROBOTS.get(host)
         if cached and now<cached[0] and (cached[1] is None or len(cached)>2 and cached[2]):return True
     return False
 

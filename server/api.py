@@ -31,6 +31,8 @@ from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 from source_policy200 import complete_operator_day
 import data_engine
+import adaptive_core
+import adaptive_history
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -41,6 +43,8 @@ REGIONAL_CACHE = RegionalCache(CACHE)
 LOG = logging.getLogger("lampa")
 POLL = 300
 SOURCE_BREAKER = SourceBreaker()
+QUALITY_SAMPLE = {}
+QUALITY_INTERVAL = 1800
 
 def path_for(region):
     return CACHE / (region+".json")
@@ -66,6 +70,7 @@ def store(region,data):
 candidate_error = data_engine.candidate_error
 
 async def refresh(session,region,op,monitor=None):
+    started=time.monotonic()
     now=now_kyiv()
     previous=read(region)
     candidates=[]
@@ -84,20 +89,22 @@ async def refresh(session,region,op,monitor=None):
         return code
     async def mirror():
         if region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
+        QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
             data=constrain_groups(data,region,op.groups)
+            data["sourceId"]="mirror"
             data["sourceOrigin"]="third-party-mirror"
             data["attention"]=None
-            reason=candidate_error(data,previous,now)
+            reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
             source_result("mirror",reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
             source_exception("mirror",exc)
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # Lampo-owned official adapters first, then existing official operator adapters.
-    # Third-party feeds are only tried when official coverage is missing or incomplete.
+    # Mirrors provide fallback coverage, with a low-frequency cross-check when official data is complete.
     def complete(data):
         return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
     for key,name,url in data_engine.sources(region):
@@ -105,10 +112,10 @@ async def refresh(session,region,op,monitor=None):
         start(key)
         try:
             data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),45)
-            reason=candidate_error(data,previous,now)
+            reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
             if not reason and not complete(data):reason="incomplete_coverage"
             source_result(key,reason,timestamp(data))
-            if not candidate_error(data,previous,now):
+            if reason in ("","incomplete_coverage"):
                 candidates.append(data)
                 if complete(data):break
         except Exception as exc:
@@ -125,14 +132,15 @@ async def refresh(session,region,op,monitor=None):
             try:
                 result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
                 data=normalize(region,result,op.name+" · "+src.name,now)
-                if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
+                data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
+                data["sourceId"]=key
                 data["sourceKind"]="operator"
                 data["sourceOrigin"]="official" if getattr(src,"official",False) else "operator-feed"
-                reason=candidate_error(data,previous,now)
+                reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
                 if not reason and not complete(data):reason="incomplete_coverage"
                 source_result(key,reason,timestamp(data))
-                if not candidate_error(data,previous,now):
+                if reason in ("","incomplete_coverage"):
                     candidates.append(data)
                     if complete(data):break
             except Exception as exc:
@@ -140,23 +148,34 @@ async def refresh(session,region,op,monitor=None):
                 LOG.info("%s: %s unavailable (%s)",region,src.name,error_code(exc))
     if not any(complete(d) for d in candidates):
         await mirror()
+    elif (not any(confirmed_suspension(d,now) for d in candidates)
+          and time.monotonic()-started<85
+          and time.monotonic()-QUALITY_SAMPLE.get(region,float("-inf"))>=QUALITY_INTERVAL):
+        # Optional bounded audit; do not require an external mirror for success.
+        await mirror()
     # Prefer complete official results; otherwise pick the best coverage without
     # replacing known current slots or tomorrow with missing/unknown values.
     now=now_kyiv()
-    candidates=data_engine.rank_candidates(candidates,op.groups,now,previous)
+    candidates,quality=adaptive_core.select(region,candidates,op.groups,now,previous)
     for data in candidates:
         if not candidate_error(data,previous,now):
+            data["quality"]=quality
             data["checkedAt"]=int(now_kyiv().timestamp())
             data["scheduleSuspended"]=confirmed_suspension(data,now)
             data["revision"]=revision(data)
             store(region,data)
+            try:
+                await asyncio.to_thread(adaptive_history.record,CACHE/"schedule-history.sqlite3",region,data)
+            except Exception as exc:
+                LOG.warning("%s: revision journal unavailable (%s)",region,type(exc).__name__)
             finish(REGION,True,publication=timestamp(data))
             return True
-    if previous and previous.get("lastUpdateStatus",{}).get("ok",True):
+    if previous and (previous.get("lastUpdateStatus",{}).get("ok",True) or previous.get("quality")!=quality):
+        previous["quality"]=quality
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
         previous["revision"]=revision(previous)
         store(region,previous)
-    finish(REGION,False,"no_usable_source")
+    finish(REGION,False,"source_conflict" if quality["quarantined"] else "no_usable_source")
     return False
 
 async def collector(app):
