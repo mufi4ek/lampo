@@ -63,6 +63,12 @@ class EngineTests(unittest.TestCase):
             wire=json.loads(cache.wire("kyiv-region")[0])
             self.assertEqual(wire["sourceKind"],"dtek-mirror")
             self.assertEqual(wire["sourceOrigin"],"official")
+    def test_unverified_mirror_suspension_does_not_override_official(self):
+        official=parse_dtek("kyiv-region",dtek({DAY:{f"GPV{g}":row() for g in GROUPS}}),GROUPS,NOW)
+        mirror={**official,"sourceKind":"dtek-mirror","sourceOrigin":"third-party-mirror",
+                "attention":{"text":"Екстрені відключення. Графіки не діють."}}
+        self.assertEqual(rank_candidates([mirror,official],GROUPS,NOW,None)[0],official)
+
     def test_public_endpoints(self):
         self.assertEqual(sources("kyiv-region")[0][0],"engine:dtek")
         self.assertEqual(sources("kyiv")[0][0],"engine:dtek")
