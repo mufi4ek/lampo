@@ -64,8 +64,18 @@ def observation_stamp(candidate,previous,now):
     return candidate
 
 def has_today(data, now):
-    return any(datetime.fromtimestamp(int(k),KYIV).date()==now.date()
-               for k in data["fact"]["data"])
+    try:
+        days=data["fact"]["data"]
+        if not isinstance(days,dict):return False
+        for key in days:
+            try:
+                if datetime.fromtimestamp(int(key),KYIV).date()==now.astimezone(KYIV).date():
+                    return True
+            except (ValueError,TypeError,OverflowError,OSError):
+                continue
+    except (KeyError,TypeError):
+        pass
+    return False
 
 def timestamp(data):
     try:
@@ -80,3 +90,4 @@ def should_replace(previous, candidate, now):
     if previous is None or not has_today(previous, now):
         return True
     return not timestamp(previous) or timestamp(candidate) >= timestamp(previous)
+

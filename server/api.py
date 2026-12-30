@@ -23,7 +23,7 @@ from weather150 import Weather
 from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
-from reliability import suspension, revision, checked_at, source_matrix
+from reliability import confirmed_suspension, revision, checked_at, source_matrix, status_summary
 from regional_cache import RegionalCache
 from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
@@ -62,13 +62,7 @@ def store(region,data):
         if os.path.exists(name):
             os.unlink(name)
 
-def candidate_error(data,previous,now):
-    if not has_today(data,now):return "missing_today"
-    stamp=timestamp(data)
-    if not stamp:return "missing_timestamp"
-    if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
-    if not should_replace(previous,data,now):return "older_than_cache"
-    return ""
+candidate_error = data_engine.candidate_error
 
 async def refresh(session,region,op,monitor=None):
     now=now_kyiv()
@@ -84,10 +78,11 @@ async def refresh(session,region,op,monitor=None):
         try:
             data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
             data=constrain_groups(data,region,op.groups)
+            data["sourceOrigin"]="third-party-mirror"
+            data["attention"]=None
             reason=candidate_error(data,previous,now)
             if reason:SOURCE_BREAKER.failure(region,"mirror")
             else:SOURCE_BREAKER.success(region,"mirror")
-            data["sourceOrigin"]="third-party-mirror"
             finish("mirror",not reason,reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
@@ -97,8 +92,7 @@ async def refresh(session,region,op,monitor=None):
     # Lampo-owned official adapters first, then existing official operator adapters.
     # Third-party feeds are only tried when official coverage is missing or incomplete.
     def complete(data):
-        return complete_operator_day(data,op.groups,now,previous) or (
-            suspension(data) and all("GPV"+g in data["fact"]["data"].get(data_engine.day_key(now.date()),{}) for g in op.groups))
+        return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
     for key,name,url in data_engine.sources(region):
         if not SOURCE_BREAKER.allowed(region,key):continue
         start(key)
@@ -149,7 +143,7 @@ async def refresh(session,region,op,monitor=None):
     for data in candidates:
         if not candidate_error(data,previous,now):
             data["checkedAt"]=int(now_kyiv().timestamp())
-            data["scheduleSuspended"]=suspension(data)
+            data["scheduleSuspended"]=confirmed_suspension(data,now)
             data["revision"]=revision(data)
             store(region,data)
             finish(REGION,True,publication=timestamp(data))
@@ -192,15 +186,16 @@ async def catalog(request):
     rows=[]
     for r,op in OPS.items():
         d=read(r)
-        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and not suspension(d) and now.timestamp()-checked_at(d)<1800)
+        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and status_summary(d,op.groups,now)["mode"]=="scheduled")
         groups={"GPV"+g for g in op.groups}
         if d:
             for day in d["fact"]["data"].values(): groups.update(day.keys())
         rows.append({"id":r,"name":op.name,"site":op.site,
                      "groups":sorted(groups,key=lambda g:tuple(int(x) for x in g[3:].split(".")) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g) else (99999,)),
+                     "zoneKeys":{g:r+":"+g for g in sorted(groups) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g)},
                      "available":r in FEEDS or (op.available and not op.by_address),
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
-                     "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":suspension(d)})
+                     "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":confirmed_suspension(d,now),"dataStatus":status_summary(d,op.groups,now)})
     return reply({"regions":rows})
 
 async def health(request):
@@ -213,9 +208,9 @@ async def schedule(request):
     region=request.match_info["region"]
     if region not in OPS:
         return reply({"error":"Невідомий регіон"},404)
-    wire=REGIONAL_CACHE.wire(region)
+    wire=REGIONAL_CACHE.wire(region,OPS[region].groups,now_kyiv())
     if wire is None:
-        return reply({"error":"Графік ще недоступний"},503)
+        return reply({"error":"Графік ще недоступний","dataStatus":status_summary(None,OPS[region].groups,now_kyiv())},503)
     raw,etag,checked=wire
     headers={"ETag":etag,"Cache-Control":"private, no-store","X-Lampo-Checked-At":str(checked)}
     if request.headers.get("If-None-Match")==etag:
@@ -352,7 +347,7 @@ def report_period(data,group,now=None):
     cells=day(-1)+day(0)+day(1)
     at=48+now.hour*2+now.minute//30
     state=cells[at]
-    fresh=bool(data and not suspension(data) and not data.get("scheduleSuspended") and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and -300<=stamp-timestamp(data)<86400 and -300<=stamp-checked_at(data)<1800)
+    fresh=bool(data and not confirmed_suspension(data,now) and not data.get("scheduleSuspended") and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and -300<=stamp-timestamp(data)<86400 and -300<=stamp-checked_at(data)<1800)
     if not fresh or state not in "12":
         return "unconfirmed",0,None
     start,end=at,at+1
@@ -597,3 +592,4 @@ def create_app():
 if __name__=="__main__":
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
     web.run_app(create_app(),host="127.0.0.1",port=int(os.environ.get("LAMPA_PORT","8765")),access_log=None)
+

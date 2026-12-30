@@ -5,10 +5,11 @@ import time
 from datetime import datetime, timedelta, time as midnight
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
-from normalize import KYIV, STAMP
+from normalize import KYIV, STAMP, timestamp, has_today, should_replace
+from reliability import confirmed_suspension, notice_suspends
 
-VERSION = "0.3"
-AGENT = "LampoDataEngine/0.3 (+https://github.com/mufi4ek/lampo)"
+VERSION = "0.4"
+AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 DTEK = {"kyiv":"kem", "kyiv-region":"krem", "odesa":"oem", "dnipro":"dnem", "cek":"dnem"}
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -28,30 +29,64 @@ def sources(region):
 def day_key(day):
     return str(int(datetime.combine(day, midnight(), KYIV).timestamp()))
 
-def envelope(region, source, days, update, now, notes=None):
-    if day_key(now.date()) not in days:
-        raise SourceRejected("missing_today")
+def envelope(region, source, days, update, now, notice=None):
     if not update or update.tzinfo is None:
         raise SourceRejected("missing_timestamp")
     age = (now-update).total_seconds()
     if not -300 <= age < 86400:
         raise SourceRejected("timestamp_out_of_range")
-    return {"regionId":region,"source":source,"sourceKind":"operator","sourceOrigin":"official",
-            "dataEngine":VERSION,"fact":{"update":update.astimezone(KYIV).strftime(STAMP),"data":days},
-            "attention":{"text":notes} if notes else None,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
+    data = {"regionId":region,"source":source,"sourceKind":"operator","sourceOrigin":"official",
+            "sourceId":"engine:dtek","dataEngine":VERSION,"publicationKind":"published" if days else "notice",
+            "fact":{"update":update.astimezone(KYIV).strftime(STAMP),"data":days},
+            "attention":{"text":notice["text"]} if notice else None,
+            "operationalNotice":notice,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
+    if day_key(now.date()) not in days and not confirmed_suspension(data,now):
+        raise SourceRejected("missing_today")
+    return data
 
 def hours(cells):
     return {str(i+1):"s"+"".join(cells[i*2:i*2+2]) for i in range(24)}
 
-def parse_dtek(region, page, groups, now):
-    match = re.search(r"\bDisconSchedule\s*\.\s*fact\s*=\s*",page)
+def assignment(page, name):
+    """Only decode JSON values, never evaluate upstream JavaScript."""
+    match = re.search(r"\bDisconSchedule\s*\.\s*"+re.escape(name)+r"\s*=\s*", page)
     if not match:
-        raise SourceRejected("missing_schedule_payload")
+        return None
+    return json.JSONDecoder().raw_decode(page,match.end())[0]
+
+def parsed_notice(page, now):
+    # Accept only a structured, dated operator notice; undated banners/HTML
+    # cannot establish the regional operating mode.
     try:
-        fact,_ = json.JSONDecoder().raw_decode(page,match.end())
-        update=datetime.strptime(fact["update"],STAMP).replace(tzinfo=KYIV)
+        raw=assignment(page,"attention")
+        if not isinstance(raw,dict):
+            return None
+        text=raw.get("text")
+        if not isinstance(text,str) or not 0<len(text)<=2400 or "<" in text:
+            return None
+        published=datetime.strptime(raw["update"],STAMP).replace(tzinfo=KYIV)
+        if not -300 <= (now-published).total_seconds() < 21600:
+            return None
+        if not notice_suspends(text):
+            return None
+        return {"text":text,"publishedAt":int(published.timestamp()),"scope":"region","kind":"emergency"}
+    except (ValueError,KeyError,TypeError,RecursionError):
+        return None
+
+def parse_dtek(region, page, groups, now):
+    if region not in DTEK:
+        raise SourceRejected("unknown_region")
+    now=now.astimezone(KYIV)
+    notice=parsed_notice(page,now)
+    try:
+        fact=assignment(page,"fact")
+        if not isinstance(fact,dict):
+            raise ValueError()
+        update=datetime.strptime(fact.get("update") or fact.get("updateFact"),STAMP).replace(tzinfo=KYIV)
         raw=fact["data"]
     except (ValueError, KeyError, TypeError, RecursionError):
+        if notice:
+            return envelope(region,"ДТЕК · Lampo",{},datetime.fromtimestamp(notice["publishedAt"],KYIV),now,notice)
         raise SourceRejected("invalid_schedule_payload") from None
     if not isinstance(raw,dict) or len(raw)>7:
         raise SourceRejected("invalid_schedule_days")
@@ -72,10 +107,16 @@ def parse_dtek(region, page, groups, now):
             cells=[]
             for i in range(1,25):
                 value=row.get(str(i))
-                cells.extend(STATES.get(value,"00") if isinstance(value,str) else "00")
+                pair=STATES.get(value,"00") if isinstance(value,str) else "00"
+                if isinstance(value,str) and re.fullmatch(r"s[0-3]{2}",value):
+                    pair=value[1:]
+                cells.extend(pair)
             if any(c!="0" for c in cells):out["GPV"+group]=hours(cells)
         if out:days[key]=out
-    return envelope(region,"ДТЕК · Lampo",days,update,now)
+    if notice and (day_key(now.date()) not in days or not -300<=(now-update).total_seconds()<86400):
+        days={}
+        update=datetime.fromtimestamp(notice["publishedAt"],KYIV)
+    return envelope(region,"ДТЕК · Lampo",days,update,now,notice)
 
 async def read_bounded(session,url,limit=MAX_BYTES):
     async with session.get(url,headers={"User-Agent":AGENT,"Accept":"application/json,text/html,text/plain"},allow_redirects=False) as response:
@@ -138,20 +179,48 @@ def coverage(data,groups,now):
     current=data.get("fact",{}).get("data",{}).get(day_key(now.date()),{})
     return sum(known(current.get("GPV"+g,{}).get(str(h))) for g in groups for h in range(1,25))
 
+def candidate_error(data,previous,now):
+    if excluded_schedule(data):return "excluded_source"
+    emergency=confirmed_suspension(data,now)
+    if not has_today(data,now) and not emergency:return "missing_today"
+    stamp=timestamp(data)
+    if not stamp:return "missing_timestamp"
+    if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
+    prior_emergency=confirmed_suspension(previous,now)
+    if prior_emergency and data.get("sourceOrigin")!="official":
+        return "official_emergency_active"
+    def effective_stamp(value):
+        notice=(value or {}).get("operationalNotice")
+        published=notice.get("publishedAt",0) if isinstance(notice,dict) else 0
+        return max(timestamp(value),published if isinstance(published,int) else 0)
+    if emergency:
+        if previous and effective_stamp(previous)>effective_stamp(data):
+            return "older_than_cache"
+    elif not should_replace(previous,data,now):return "older_than_cache"
+    if prior_emergency and not emergency and stamp<effective_stamp(previous):
+        return "older_than_cache"
+    return ""
+
+def half_pair(value):
+    if not isinstance(value,str):return "00"
+    if re.fullmatch(r"s[0-3]{2}",value):return value[1:]
+    return STATES.get(value,"00")
+
 def rank_candidates(candidates,groups,now,previous):
-    from reliability import suspension
-    from normalize import timestamp
     dates=[day_key(now.date()),day_key(now.date()+timedelta(days=1))]
     old=(previous or {}).get("fact",{}).get("data",{})
+    allowed={"GPV"+g for g in groups}
     def preserves(data):
-        if suspension(data):return True
+        if confirmed_suspension(data,now):return True
         new=data["fact"]["data"]
         for date in dates:
             for group,row in old.get(date,{}).items():
-                if group not in {"GPV"+g for g in groups}:continue
-                if any(known(value) and not known(new.get(date,{}).get(group,{}).get(hour)) for hour,value in row.items()):return False
+                if group not in allowed:continue
+                if any(a!="0" and b=="0" for hour,value in row.items()
+                       for a,b in zip(half_pair(value),half_pair(new.get(date,{}).get(group,{}).get(hour)))):return False
         return True
     def score(data):
-        return (suspension(data) and data.get("sourceOrigin")=="official",coverage(data,groups,now)==24*len(groups),
+        return (confirmed_suspension(data,now),coverage(data,groups,now)==24*len(groups),
                 coverage(data,groups,now),data.get("sourceKind")=="operator",timestamp(data))
-    return sorted((d for d in candidates if not excluded_schedule(d) and preserves(d) and (suspension(d) or coverage(d,groups,now)>0)),key=score,reverse=True)
+    return sorted((d for d in candidates if not candidate_error(d,previous,now) and preserves(d) and (confirmed_suspension(d,now) or coverage(d,groups,now)>0)),key=score,reverse=True)
+

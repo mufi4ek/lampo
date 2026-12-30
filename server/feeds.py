@@ -74,7 +74,7 @@ def convert(region, raw, now):
         if out: days[str(int(datetime.combine(day,datetime.min.time(),KYIV).timestamp()))]=out
     data={"regionId":region,"source":source,"sourceKind":"dtek-mirror" if region in DTEK else "public-mirror",
           "fact":{"update":fact.get("update") or fact.get("updateFact") or "","data":days},
-          "attention":raw.get("attention"),"lastUpdateStatus":{"ok":True,"status":"parsed"}}
+          "sourceOrigin":"third-party-mirror","attention":None,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
     today=str(int(datetime.combine(now.date(),datetime.min.time(),KYIV).timestamp()))
     if today not in days or not timestamp(data) or timestamp(data)>now.timestamp()+300: raise ValueError("invalid date or publication time")
     return data
@@ -88,3 +88,4 @@ async def fetch_mirror(session,region,now):
             chunks.extend(chunk)
             if len(chunks)>2*1024*1024: raise ValueError("oversized feed")
         return convert(region,json.loads(chunks),now)
+
