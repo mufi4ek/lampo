@@ -54,12 +54,14 @@ def status_summary(data,groups,now):
     days=data.get("fact",{}).get("data",{})
     expected={"GPV"+str(g) for g in groups}
     def count(key):
+        from data_engine import half_pair
         rows=days.get(key,{})
-        return sum(isinstance(v,str) and (v in {"yes","no","maybe","first","second","mfirst","msecond"} or bool(re.fullmatch(r"s[1-3]{2}",v)))
-                   for g in expected for v in (rows.get(g,{}).get(str(h)) for h in range(1,25)))
+        pairs=[half_pair(rows.get(g,{}).get(str(h))) for g in expected for h in range(1,25)]
+        return sum("0" not in pair for pair in pairs),sum(c!="0" for pair in pairs for c in pair)
     total=24*len(expected)
-    today_count,tomorrow_count=count(day),count(tomorrow)
-    available=lambda n: "complete" if total and n==total else "partial" if n else "unavailable"
+    today_count,today_halves=count(day)
+    tomorrow_count,tomorrow_halves=count(tomorrow)
+    available=lambda n: "complete" if total and n==2*total else "partial" if n else "unavailable"
     stamp=now.timestamp()
     published=timestamp(data)
     fresh=bool(data.get("lastUpdateStatus",{}).get("ok") and published and
@@ -68,10 +70,10 @@ def status_summary(data,groups,now):
     emergency=fresh and confirmed_suspension(data,now)
     # Preserve uncertainty for a stale emergency; do not infer normal operation.
     prior_emergency=data.get("sourceOrigin")=="official" and suspension(data)
-    return {"mode":"emergency" if emergency else "scheduled" if fresh and today_count and not prior_emergency else "unknown",
+    return {"mode":"emergency" if emergency else "scheduled" if fresh and today_halves and not prior_emergency else "unknown",
             "freshness":"current" if fresh else "stale" if data else "unavailable",
-            "today":available(today_count),"tomorrow":available(tomorrow_count),
-            "knownHoursToday":today_count,"knownHoursTomorrow":tomorrow_count,"expectedHoursPerDay":total}
+            "today":available(today_halves),"tomorrow":available(tomorrow_halves),
+            "knownHoursToday":today_count,"knownHoursTomorrow":tomorrow_count,"expectedHoursPerDay":total, "knownHalfHoursToday":today_halves,"knownHalfHoursTomorrow":tomorrow_halves,"expectedHalfHoursPerDay":2*total}
 
 def revision(data):
     if not isinstance(data,dict):return ""

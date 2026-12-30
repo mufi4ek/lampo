@@ -123,8 +123,8 @@ class Monitor:
 def configuration(ops,feeds,address_type,poll):
     result=[]
     for r,op in ops.items():
-        enabled=r in feeds or (op.available and not op.by_address)
         from data_engine import sources as direct_sources, regional_provider
+        enabled=bool(direct_sources(r)) or r in feeds or (op.available and not op.by_address)
         sources=[(key,name) for key,name,_ in direct_sources(r)]
         if r not in ("crimea","sevastopol"):
             sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type) and regional_provider(src,r))
@@ -160,3 +160,4 @@ async def dashboard(request):
     data=request.app["monitor"].snapshot(request.app["monitor_config"])
     if request.path.endswith(".json"):return web.json_response(data,headers=HEADERS)
     return web.Response(text=page(data),content_type="text/html",headers=HEADERS)
+

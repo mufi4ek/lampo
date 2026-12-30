@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import random
 import tempfile
 from pathlib import Path
 
@@ -72,6 +73,15 @@ async def refresh(session,region,op,monitor=None):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
         if monitor:monitor.finish(region,key,ok,code,publication)
+    def source_result(key,reason,publication):
+        # Empty/partial/stale publications are not transport outages. Keep
+        # polling the operator at its normal interval, without opening the breaker.
+        SOURCE_BREAKER.record_result(region,key,reason)
+        finish(key,not reason,reason,publication)
+    def source_exception(key,exc):
+        code=error_code(exc)
+        source_result(key,code,0)
+        return code
     async def mirror():
         if region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
         start("mirror")
@@ -81,13 +91,10 @@ async def refresh(session,region,op,monitor=None):
             data["sourceOrigin"]="third-party-mirror"
             data["attention"]=None
             reason=candidate_error(data,previous,now)
-            if reason:SOURCE_BREAKER.failure(region,"mirror")
-            else:SOURCE_BREAKER.success(region,"mirror")
-            finish("mirror",not reason,reason,timestamp(data))
+            source_result("mirror",reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
-            SOURCE_BREAKER.failure(region,"mirror")
-            finish("mirror",False,error_code(exc))
+            source_exception("mirror",exc)
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
     # Lampo-owned official adapters first, then existing official operator adapters.
     # Third-party feeds are only tried when official coverage is missing or incomplete.
@@ -100,20 +107,19 @@ async def refresh(session,region,op,monitor=None):
             data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),45)
             reason=candidate_error(data,previous,now)
             if not reason and not complete(data):reason="incomplete_coverage"
-            if reason:SOURCE_BREAKER.failure(region,key)
-            else:SOURCE_BREAKER.success(region,key)
-            finish(key,not reason,reason,timestamp(data))
+            source_result(key,reason,timestamp(data))
             if not candidate_error(data,previous,now):
                 candidates.append(data)
                 if complete(data):break
         except Exception as exc:
-            SOURCE_BREAKER.failure(region,key)
-            finish(key,False,error_code(exc))
+            source_exception(key,exc)
             LOG.info("%s: %s unavailable (%s)",region,name,error_code(exc))
     if region not in ("crimea","sevastopol") and not any(complete(d) for d in candidates):
         for i,src in enumerate(op.sources):
             if isinstance(src,AddressSource) or not data_engine.regional_provider(src,region):continue
             key="operator:"+str(i)
+            if data_engine.policy_blocked_hosts(src):
+                start(key);finish(key,False,"robots_policy");continue
             if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
@@ -125,20 +131,18 @@ async def refresh(session,region,op,monitor=None):
                 data["sourceOrigin"]="official" if getattr(src,"official",False) else "operator-feed"
                 reason=candidate_error(data,previous,now)
                 if not reason and not complete(data):reason="incomplete_coverage"
-                if reason:SOURCE_BREAKER.failure(region,key)
-                else:SOURCE_BREAKER.success(region,key)
-                finish(key,not reason,reason,timestamp(data))
+                source_result(key,reason,timestamp(data))
                 if not candidate_error(data,previous,now):
                     candidates.append(data)
                     if complete(data):break
             except Exception as exc:
-                SOURCE_BREAKER.failure(region,key)
-                finish(key,False,error_code(exc))
+                source_exception(key,exc)
                 LOG.info("%s: %s unavailable (%s)",region,src.name,error_code(exc))
     if not any(complete(d) for d in candidates):
         await mirror()
     # Prefer complete official results; otherwise pick the best coverage without
     # replacing known current slots or tomorrow with missing/unknown values.
+    now=now_kyiv()
     candidates=data_engine.rank_candidates(candidates,op.groups,now,previous)
     for data in candidates:
         if not candidate_error(data,previous,now):
@@ -159,17 +163,19 @@ async def collector(app):
     # Independent per-region tasks; only three simultaneous network requests.
     gate=asyncio.Semaphore(3)
     async def one(region,op):
+        # Distribute the initial burst and prevent identical poll phases.
+        await asyncio.sleep(random.uniform(0,12))
         while True:
             try:
                 async with gate:
                     app["monitor"].start(region,REGION)
-                    await refresh(app["session"],region,op,app["monitor"])
+                    await asyncio.wait_for(refresh(app["session"],region,op,app["monitor"]),120)
             except Exception as exc:
                 app["monitor"].finish(region,REGION,False,error_code(exc))
                 LOG.error("Collector failure: %s (%s)",region,type(exc).__name__)
-            await asyncio.sleep(max(POLL,op.poll_interval))
+            await asyncio.sleep(max(POLL,op.poll_interval)+random.uniform(0,15))
     tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
-           if r in FEEDS or (o.available and not o.by_address)]
+           if data_engine.sources(r) or r in FEEDS or (o.available and not o.by_address)]
     try:
         await asyncio.gather(*tasks)
     finally:
@@ -193,7 +199,7 @@ async def catalog(request):
         rows.append({"id":r,"name":op.name,"site":op.site,
                      "groups":sorted(groups,key=lambda g:tuple(int(x) for x in g[3:].split(".")) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g) else (99999,)),
                      "zoneKeys":{g:r+":"+g for g in sorted(groups) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g)},
-                     "available":r in FEEDS or (op.available and not op.by_address),
+                     "available":bool(data_engine.sources(r)) or r in FEEDS or (op.available and not op.by_address),
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
                      "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":confirmed_suspension(d,now),"dataStatus":status_summary(d,op.groups,now)})
     return reply({"regions":rows})

@@ -7,8 +7,9 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 from normalize import KYIV, STAMP, timestamp, has_today, should_replace
 from reliability import confirmed_suspension, notice_suspends
+import regional_adapters as regional
 
-VERSION = "0.4"
+VERSION = "0.5"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 DTEK = {"kyiv":"kem", "kyiv-region":"krem", "odesa":"oem", "dnipro":"dnem", "cek":"dnem"}
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
@@ -24,19 +25,20 @@ def sources(region):
     result = []
     if region in DTEK:
         result.append(("engine:dtek", "ДТЕК · Lampo", f"https://www.dtek-{DTEK[region]}.com.ua/ua/shutdowns"))
+    if region in regional.SOURCES:result.append(regional.SOURCES[region])
     return result
 
 def day_key(day):
     return str(int(datetime.combine(day, midnight(), KYIV).timestamp()))
 
-def envelope(region, source, days, update, now, notice=None):
+def envelope(region, source, days, update, now, notice=None, source_id="engine:dtek"):
     if not update or update.tzinfo is None:
         raise SourceRejected("missing_timestamp")
     age = (now-update).total_seconds()
     if not -300 <= age < 86400:
         raise SourceRejected("timestamp_out_of_range")
     data = {"regionId":region,"source":source,"sourceKind":"operator","sourceOrigin":"official",
-            "sourceId":"engine:dtek","dataEngine":VERSION,"publicationKind":"published" if days else "notice",
+            "sourceId":source_id,"dataEngine":VERSION,"publicationKind":"published" if days else "notice",
             "fact":{"update":update.astimezone(KYIV).strftime(STAMP),"data":days},
             "attention":{"text":notice["text"]} if notice else None,
             "operationalNotice":notice,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
@@ -139,18 +141,50 @@ async def permitted(session,url):
             if "<html" in raw.lower() or not re.search(r"(?im)^\s*user-agent\s*:",raw):
                 raise SourceRejected("robots_unavailable")
             parser=RobotFileParser();parser.parse(raw.splitlines())
-        except (ValueError,OSError):
-            ROBOTS[host]=(now+900,None)
-        else:ROBOTS[host]=(now+3600,parser)
+        except (ValueError,OSError) as exc:
+            code=exc.code if isinstance(exc,SourceRejected) else "network_or_io"
+            ROBOTS[host]=(now+900,None,"robots_"+code if not code.startswith("robots_") else code)
+        else:ROBOTS[host]=(now+3600,parser,"")
     parser=ROBOTS[host][1]
     return parser is not None and parser.can_fetch("LampoDataEngine",url) and not (
         (parser.crawl_delay("LampoDataEngine") or 0)>300 or parser.request_rate("LampoDataEngine") is not None)
 
+REFERENCE_CACHE={}
+async def approved_read(session,url):
+    if not await permitted(session,url):
+        policy=ROBOTS.get(urlsplit(url).netloc)
+        reason=policy[2] if policy and len(policy)>2 and policy[2] else "robots_disallowed_or_rate_limited"
+        if policy:ROBOTS[urlsplit(url).netloc]=(policy[0],policy[1],reason)
+        raise SourceRejected(reason)
+    return await read_bounded(session,url)
+
+async def reference(session,url,parse):
+    value=REFERENCE_CACHE.get(url)
+    if value and time.monotonic()<value[0]:
+        return parse(value[1])
+    raw=await approved_read(session,url)
+    parsed=parse(raw)
+    REFERENCE_CACHE[url]=(time.monotonic()+3600,raw)
+    return parsed
+
 async def fetch(session,region,key,url,groups,now):
     if not any(key==k and url==u for k,_,u in sources(region)):
         raise SourceRejected("unknown_source")
-    if not await permitted(session,url):raise SourceRejected("robots_unavailable_or_disallowed")
-    return parse_dtek(region,await read_bounded(session,url),groups,now)
+    if key=="engine:mykolaiv":
+        queues=await reference(session,regional.MK_QUEUES,lambda raw:regional.mk_queues(raw,groups))
+        times=await reference(session,regional.MK_TIMES,regional.mk_times)
+        return regional.parse_mykolaiv(await approved_read(session,url),queues,times,now)
+    if key=="engine:lviv":
+        today=await approved_read(session,url)
+        try:tomorrow=await approved_read(session,regional.LV_TOMORROW)
+        except (ValueError,OSError,TimeoutError):tomorrow=None
+        return regional.parse_lviv(today,tomorrow,groups,now)
+    if key=="engine:chernivtsi":
+        today=await approved_read(session,url)
+        try:tomorrow=await approved_read(session,regional.CV_TOMORROW)
+        except (ValueError,OSError,TimeoutError):tomorrow=None
+        return regional.parse_chernivtsi(today,tomorrow,groups,now)
+    return parse_dtek(region,await approved_read(session,url),groups,now)
 
 def excluded_schedule(data):
     """Do not publish legacy YASNO schedules; address lookup is not affected."""
@@ -158,6 +192,14 @@ def excluded_schedule(data):
         "yasno" in str(data.get(field,"")).casefold() or "ясно" in str(data.get(field,"")).casefold()
         for field in ("source","sourceOrigin","sourceKind")
     )
+
+def policy_blocked_hosts(provider):
+    """Do not let a legacy adapter bypass a recent denial from an owned source."""
+    now=time.monotonic()
+    for host in getattr(provider,"hosts",()) or ():
+        cached=ROBOTS.get(str(host).lower())
+        if cached and now<cached[0] and (cached[1] is None or len(cached)>2 and cached[2]):return True
+    return False
 
 def regional_provider(provider,region):
     # YASNO is excluded from schedules globally, including future library entries.
@@ -177,7 +219,7 @@ def known(value):
 
 def coverage(data,groups,now):
     current=data.get("fact",{}).get("data",{}).get(day_key(now.date()),{})
-    return sum(known(current.get("GPV"+g,{}).get(str(h))) for g in groups for h in range(1,25))
+    return sum(c!="0" for g in groups for h in range(1,25) for c in half_pair(current.get("GPV"+g,{}).get(str(h))))
 
 def candidate_error(data,previous,now):
     if excluded_schedule(data):return "excluded_source"
@@ -220,7 +262,7 @@ def rank_candidates(candidates,groups,now,previous):
                        for a,b in zip(half_pair(value),half_pair(new.get(date,{}).get(group,{}).get(hour)))):return False
         return True
     def score(data):
-        return (confirmed_suspension(data,now),coverage(data,groups,now)==24*len(groups),
+        return (confirmed_suspension(data,now),coverage(data,groups,now)==48*len(groups),
                 coverage(data,groups,now),data.get("sourceKind")=="operator",timestamp(data))
     return sorted((d for d in candidates if not candidate_error(d,previous,now) and preserves(d) and (confirmed_suspension(d,now) or coverage(d,groups,now)>0)),key=score,reverse=True)
 

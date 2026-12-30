@@ -1,20 +1,53 @@
-"""Read-only network probe; shows metadata, never writes cache."""
+"""One-shot read-only integration probe. No database writes or app credentials."""
+import argparse
 import asyncio
-import aiohttp
+import json
+import time
 from datetime import datetime
-from data_engine import sources,fetch,coverage,SourceRejected
+import aiohttp
+import data_engine
 from normalize import KYIV
-GROUPS={"kyiv":tuple(f"{i}.1" for i in range(1,61)),"dnipro":tuple(f"{i}.1" for i in range(1,19))}
-DEFAULT=tuple(f"{i}.{j}" for i in range(1,7) for j in (1,2))
-async def main():
-    now=datetime.now(KYIV)
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
-        for region in ("kyiv","kyiv-region","odesa","dnipro","cek"):
-            groups=GROUPS.get(region,DEFAULT)
-            for key,name,url in sources(region):
-                try:
-                    result=await asyncio.wait_for(fetch(session,region,key,url,groups,now),45)
-                    print(region,key,"OK",result["fact"]["update"],coverage(result,groups,now),"/",24*len(groups))
-                except SourceRejected as e:print(region,key,"UNAVAILABLE",e.code)
-                except Exception as e:print(region,key,"UNAVAILABLE",type(e).__name__)
-if __name__=="__main__":asyncio.run(main())
+from reliability import status_summary
+from regional_adapters import SOURCES
+
+def groups_for(region):
+    if region=="kyiv":return [f"{n}.1" for n in range(1,61)]
+    if region=="chernivtsi-oe":return [str(n) for n in range(1,13)]
+    if region=="dnipro":return [f"{n}.1" for n in range(1,19)]
+    return [f"{n}.{sub}" for n in range(1,7) for sub in (1,2)]
+
+async def probe(region,session):
+    started=time.monotonic()
+    groups=groups_for(region)
+    out={"region":region}
+    try:
+        key,name,url=data_engine.sources(region)[0]
+        out["sourceId"]=key
+        data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,groups,datetime.now(KYIV)),45)
+        now=datetime.now(KYIV)
+        data["checkedAt"]=int(now.timestamp())
+        reason=data_engine.candidate_error(data,None,now)
+        if reason:raise data_engine.SourceRejected(reason)
+        out.update(result="usable",publication=data["fact"]["update"],dataStatus=status_summary(data,groups,now))
+    except data_engine.SourceRejected as exc:
+        out.update(result="unavailable",reason=exc.code)
+    except (asyncio.TimeoutError,aiohttp.ClientError,OSError) as exc:
+        out.update(result="unavailable",reason=type(exc).__name__)
+    except Exception as exc:
+        out.update(result="error",reason=type(exc).__name__)
+    out["elapsedMs"]=round((time.monotonic()-started)*1000)
+    return out
+
+async def main(regions):
+    timeout=aiohttp.ClientTimeout(total=20,connect=8,sock_read=12)
+    async with aiohttp.ClientSession(timeout=timeout,trust_env=True) as session:
+        for region in regions:
+            print(json.dumps(await probe(region,session),ensure_ascii=False),flush=True)
+
+if __name__=="__main__":
+    choices=sorted(set(data_engine.DTEK)|set(SOURCES))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("regions",nargs="*",metavar="REGION",help="available: "+", ".join(choices))
+    args=parser.parse_args()
+    if any(r not in choices for r in args.regions):parser.error("unknown region")
+    asyncio.run(main(args.regions or choices))
