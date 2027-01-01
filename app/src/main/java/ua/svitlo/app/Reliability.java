@@ -26,18 +26,28 @@ final class Reliability {
  static boolean online(Context c){ConnectivityManager m=c.getSystemService(ConnectivityManager.class);if(m==null)return true;Network n=m.getActiveNetwork();NetworkCapabilities caps=n==null?null:m.getNetworkCapabilities(n);return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
  static long poll(Context c){return saver(c)?900000:dataSaver(c)?600000:300000;}
  static boolean suspended(JSONObject data){
-  if(data==null)return false;if(data.optBoolean("scheduleSuspended",false))return true;
-  String t=Alerts.notice(data).toLowerCase(Locale.ROOT);
-  return (t.contains("аварійн")||t.contains("екстрен"))&&t.contains("графік")&&(t.contains("не діють")||t.contains("скасовано")||t.contains("не застосовуються")||t.contains("призупинено"))&&!t.matches("(?s).*(за адрес|будин|вулиц|окремих|для частини|у частині|можуть|можлив|якщо|у разі|не скасован).*");
+  if(data==null)return false;
+  JSONObject status=data.optJSONObject("dataStatus");
+  if(status!=null)return "official".equals(data.optString("sourceOrigin"))&&("emergency".equals(status.optString("mode"))||data.optBoolean("scheduleSuspended",false)||"unknown".equals(status.optString("mode"))&&data.optJSONObject("operationalNotice")!=null);
+  return data.optBoolean("scheduleSuspended",false)&&!"third-party-mirror".equals(data.optString("sourceOrigin"));
  }
- static boolean showSaved131(JSONObject data,String region,int[] today){return data!=null&&region.equals(data.optString("regionId"))&&Alerts.publication(data)>0&&ScheduleWindow.hasData(today);}
+ static boolean showSaved131(JSONObject data,String region,int[] today){return data!=null&&!suspended(data)&&region.equals(data.optString("regionId"))&&Alerts.publication(data)>0&&ScheduleWindow.hasData(today);}
  static boolean unverified131(Context c,String freshness){return !"current".equals(freshness)||!validatedInternet127(c);}
  static String freshness(JSONObject data,String region,long checked,long now){
-  if(data==null||!region.equals(data.optString("regionId"))||Alerts.publication(data)<=0)return "missing";
-  if(suspended(data))return Alerts.valid(data,region)&&checked>0&&now-checked<FRESH&&checked<=now+300000?"suspended":"stale";
-  if(!Alerts.valid(data,region)||checked<=0||checked>now+300000||now-checked>FRESH||now-Alerts.publication(data)>PUBLICATION_MAX||Alerts.publication(data)>now+300000)return "stale";
-  return "current";
+  if(data==null||!ScheduleData.usable(data,region)||Alerts.publication(data)<=0)return "missing";
+  JSONObject status=data.optJSONObject("dataStatus"),update=data.optJSONObject("lastUpdateStatus");
+  long stamp=Alerts.publication(data);
+  if(checked<=0||checked>now+300000||now-checked>=FRESH||now-stamp>=PUBLICATION_MAX||stamp>now+300000||update!=null&&(!update.optBoolean("ok",true)||"error".equals(update.optString("status")))||status!=null&&!"current".equals(status.optString("freshness")))return "stale";
+  if(suspended(data)){
+   if(status!=null&&!"emergency".equals(status.optString("mode")))return "stale";
+   JSONObject notice=data.optJSONObject("operationalNotice");
+   long published=notice==null?stamp:notice.optLong("publishedAt",0)*1000L;
+   return published>0&&published<=now+300000&&now-published<21600000L?"suspended":"stale";
+  }
+  if(status!=null&&!"scheduled".equals(status.optString("mode")))return "stale";
+  return Alerts.valid(data,region)?"current":"stale";
  }
+ static String emergencyTitle(String freshness){return "suspended".equals(freshness)?"Екстрені відключення":"Екстрені відключення · не підтверджено";}
  static String reason(Throwable e){
   if(e instanceof ApiAuth.Unavailable)return "auth";
   if(e instanceof HttpError){int n=((HttpError)e).status;return n==401||n==403?"auth":n==429?"limit":n==404?"missing":n>=500?"server":"http";}
@@ -81,8 +91,8 @@ final class Reliability {
    JSONObject d=old;
    if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw){d=new JSONObject(new String(ResponseLimits.read(in,MAX,20000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8));}}
    if(!ScheduleData.usable(d,region)||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
-   if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
    long checked=RefreshPolicy132.checkedAt(h.getHeaderField("X-Lampo-Checked-At"),status,cached.checked,System.currentTimeMillis(),Alerts.valid(d,region));
+   if(!OperationalOrder208.prefer(d,checked,old,0,System.currentTimeMillis()))throw new JSONException("Older or invalid operational snapshot");
    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
    return new Result(d,checked,tag==null||tag.isEmpty()?status==304?etag:"":tag);
   }finally{h.disconnect();}
@@ -92,3 +102,4 @@ final class Reliability {
  static void syncSoon(Context c){android.app.job.JobScheduler jobs=c.getSystemService(android.app.job.JobScheduler.class);if(jobs==null)return;if(jobs.getPendingJob(SYNC_JOB)==null)jobs.schedule(new android.app.job.JobInfo.Builder(SYNC_JOB,new ComponentName(c,AlertJob.class)).setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(5000).build());}
  private Reliability(){}
 }
+

@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import random
 import tempfile
 from pathlib import Path
 
@@ -23,12 +24,16 @@ from weather150 import Weather
 from settlements108 import Settlements
 from address115 import resolve_exact
 from address_votes import AddressVotes
-from reliability import suspension, revision, checked_at, source_matrix
+from reliability import confirmed_suspension, revision, checked_at, source_matrix, status_summary
 from regional_cache import RegionalCache
 from operator_alerts import OperatorAlerts
 from source_breaker import SourceBreaker
 from operator_monitor import Monitor, REGION, configuration, dashboard, error_code
 from source_policy200 import complete_operator_day
+import data_engine
+import adaptive_core
+import adaptive_history
+import coverage09
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -39,6 +44,8 @@ REGIONAL_CACHE = RegionalCache(CACHE)
 LOG = logging.getLogger("lampa")
 POLL = 300
 SOURCE_BREAKER = SourceBreaker()
+QUALITY_SAMPLE = {}
+QUALITY_INTERVAL = 1800
 
 def path_for(region):
     return CACHE / (region+".json")
@@ -61,95 +68,252 @@ def store(region,data):
         if os.path.exists(name):
             os.unlink(name)
 
-def candidate_error(data,previous,now):
-    if not has_today(data,now):return "missing_today"
-    stamp=timestamp(data)
-    if not stamp:return "missing_timestamp"
-    if not -300<=now.timestamp()-stamp<86400:return "timestamp_out_of_range"
-    if not should_replace(previous,data,now):return "older_than_cache"
-    return ""
+candidate_error = data_engine.candidate_error
 
 async def refresh(session,region,op,monitor=None):
+    started=time.monotonic()
     now=now_kyiv()
+    started_day=now
+    def remaining():return max(0,105-(time.monotonic()-started))
+    from collector_policy14 import official_budget
     previous=read(region)
     candidates=[]
+    stale_backup=None
+    from stale17 import can_bootstrap,preview
+    import operational_events as events
+    event=None
     def start(key):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
         if monitor:monitor.finish(region,key,ok,code,publication)
+    def source_result(key,reason,publication):
+        # Empty/partial/stale publications are not transport outages. Keep
+        # polling the operator at its normal interval, without opening the breaker.
+        SOURCE_BREAKER.record_result(region,key,reason)
+        finish(key,not reason,reason,publication)
+    def source_exception(key,exc):
+        code=error_code(exc)
+        source_result(key,code,0)
+        return code
+    async def publish(data,quality):
+        data["quality"]=quality
+        data["checkedAt"]=int(now_kyiv().timestamp())
+        data["scheduleSuspended"]=confirmed_suspension(data,now)
+        data["revision"]=revision(data)
+        store(region,data)
+        try:
+            await asyncio.to_thread(adaptive_history.record,CACHE/"schedule-history.sqlite3",region,data)
+        except Exception as exc:
+            LOG.warning("%s: revision journal unavailable (%s)",region,type(exc).__name__)
+        finish(REGION,True,publication=timestamp(data))
+        return True
+    if region in events.SUPPORTED:
+        key=events.KEY
+        # Read a shared, bounded official channel preview independently of schedule access.
+        if SOURCE_BREAKER.allowed(region,key):
+            start(key)
+            try:
+                incoming=await events.fetch(session,region,now)
+                source_result(key,"",incoming["publishedAt"] if incoming else 0)
+                if events.newer(incoming,previous):event=incoming
+            except Exception as exc:
+                source_exception(key,exc)
+        import koda16
+        if koda16.enabled(region) and SOURCE_BREAKER.allowed(region,koda16.KEY):
+            key=koda16.KEY
+            start(key)
+            try:
+                incoming=await koda16.fetch(session,now)
+                source_result(key,"",incoming["publishedAt"] if incoming else 0)
+                if events.newer(incoming,previous) and events.newer(incoming,{"operationalEvent":event}):
+                    event=incoming
+            except Exception as exc:
+                source_exception(key,exc)
+        if event and event["kind"]=="emergency":
+            key=event["sourceId"]
+            data=events.emergency_data(region,event,now)
+            return await publish(data,{"state":"official-notice","selectedSource":key,
+                                      "candidates":1,"valid":1,"quarantined":0})
+        # Persisted restoration/uncertainty is a watermark even after a failed poll.
+        old_event=(previous or {}).get("operationalEvent")
+        if not event and old_event and old_event.get("kind") in ("emergency","restored","uncertain"):
+            event=old_event
+        if event and event.get("kind") in ("restored","uncertain") and previous:
+            previous["operationalEvent"]=event
+            old_notice=previous.get("operationalNotice") or {}
+            if old_notice.get("publishedAt",0)<=event["publishedAt"]:
+                previous["operationalNotice"]=None
+                previous["attention"]=None
+                previous["scheduleSuspended"]=False
+                previous["lastUpdateStatus"]={"ok":False,"status":"operational_transition"}
+                if not previous.get("fact",{}).get("data"):
+                    from normalize import KYIV, STAMP
+                    from datetime import datetime
+                    previous["fact"]["update"]=datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP)
+                    previous["publicationKind"]="notice"
+    def reject(data):
+        return adaptive_core.validate(data,region,op.groups,now) or events.barrier(event,data) or candidate_error(data,previous,now)
     async def mirror():
-        if region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
+        nonlocal stale_backup
+        if remaining()<3 or region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
+        QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
-            data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
-            SOURCE_BREAKER.success(region,"mirror")
-            reason=candidate_error(data,previous,now)
-            finish("mirror",not reason,reason,timestamp(data))
+            data=await asyncio.wait_for(fetch_mirror(session,region,now,previous,allow_stale=can_bootstrap(region,previous,now,event)),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
+            data=constrain_groups(data,region,op.groups)
+            if data.get("stalePreview"):
+                stale_backup=preview(data,region,op.groups,now)
+                source_result("mirror","stale_svitlobot_publication",timestamp(data))
+                return
+            if data.get("sourceId")!="mirror:svitlobot":data["sourceId"]="mirror"
+            data["sourceOrigin"]="third-party-mirror"
+            data["attention"]=None
+            reason=reject(data)
+            source_result("mirror",reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
-            SOURCE_BREAKER.failure(region,"mirror")
-            finish("mirror",False,error_code(exc))
+            source_exception("mirror",exc)
             LOG.info("%s: mirror unavailable (%s)",region,type(exc).__name__)
-    if region in DTEK:await mirror()
-    # Keep same-operator fallbacks and never overwrite a newer cache.
-    if region not in ("crimea","sevastopol") and (region not in DTEK or not candidates):
+    # Lampo-owned official adapters first, then existing official operator adapters.
+    # Mirrors provide fallback coverage, with a low-frequency cross-check when official data is complete.
+    def complete(data):
+        return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
+    # Explicit operator-approved data exchange, when configured, precedes
+    # public website parsing; no probing or access attempts when disabled.
+    import partner16
+    if partner16.config(region) and SOURCE_BREAKER.allowed(region,partner16.KEY):
+        budget=official_budget(region,remaining(),20)
+        if budget>=3:
+            start(partner16.KEY)
+            try:
+                data=await asyncio.wait_for(partner16.fetch(session,region,op.groups,now),budget)
+                reason=reject(data)
+                source_result(partner16.KEY,reason,timestamp(data))
+                if not reason:candidates.append(data)
+            except Exception as exc:
+                source_exception(partner16.KEY,exc)
+    for key,name,url in data_engine.sources(region):
+        if any(complete(d) for d in candidates):break
+        budget=official_budget(region,remaining(),25)
+        if budget<3:break
+        if not SOURCE_BREAKER.allowed(region,key):continue
+        start(key)
+        try:
+            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),budget)
+            data=observation_stamp(data,previous,now)
+            reason=reject(data)
+            if not reason and not complete(data):reason="incomplete_coverage"
+            source_result(key,reason,timestamp(data))
+            if reason in ("","incomplete_coverage"):
+                candidates.append(data)
+                if complete(data):break
+        except Exception as exc:
+            source_exception(key,exc)
+            LOG.info("%s: %s unavailable (%s)",region,name,error_code(exc))
+    if region not in ("crimea","sevastopol") and not any(complete(d) for d in candidates):
         for i,src in enumerate(op.sources):
-            if isinstance(src,AddressSource):continue
+            budget=official_budget(region,remaining(),20)
+            if budget<3:break
+            if isinstance(src,AddressSource) or not data_engine.regional_provider(src,region):continue
             key="operator:"+str(i)
+            if data_engine.policy_blocked_hosts(src):
+                start(key);finish(key,False,"robots_policy");continue
             if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
-                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
-                SOURCE_BREAKER.success(region,key)
+                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),budget)
                 data=normalize(region,result,op.name+" · "+src.name,now)
-                if region in DTEK or region=="cek":data=constrain_groups(data,region,op.groups)
+                data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
-                reason=candidate_error(data,previous,now)
-                finish(key,not reason,reason,timestamp(data))
-                if not reason:
-                    data["sourceKind"]="operator"
+                data["sourceId"]=key
+                data["sourceKind"]="operator"
+                data["sourceOrigin"]="official" if getattr(src,"official",False) else "operator-feed"
+                reason=reject(data)
+                if not reason and not complete(data):reason="incomplete_coverage"
+                source_result(key,reason,timestamp(data))
+                if reason in ("","incomplete_coverage"):
                     candidates.append(data)
-                    break
+                    if complete(data):break
             except Exception as exc:
-                SOURCE_BREAKER.failure(region,key)
-                finish(key,False,error_code(exc))
-                LOG.info("%s: %s unavailable (%s)",region,src.name,type(exc).__name__)
-    # For non-DTEK regions, keep a mirror as fallback until the direct source covers every configured group today.
-    if region not in DTEK and not any(complete_operator_day(d,op.groups,now,previous) for d in candidates):
+                source_exception(key,exc)
+                LOG.info("%s: %s unavailable (%s)",region,src.name,error_code(exc))
+    if not any(complete(d) for d in candidates):
         await mirror()
-        # A usable fallback is better than a newly incomplete direct feed.
-        if any(d.get('sourceKind') in ('public-mirror','dtek-mirror') for d in candidates):
-            candidates=[d for d in candidates if d.get('sourceKind') in ('public-mirror','dtek-mirror')]
-    for data in sorted(candidates,key=timestamp,reverse=True):
+    elif (not any(confirmed_suspension(d,now) for d in candidates)
+          and time.monotonic()-started<85
+          and time.monotonic()-QUALITY_SAMPLE.get(region,float("-inf"))>=QUALITY_INTERVAL):
+        # Optional bounded audit; do not require an external mirror for success.
+        await mirror()
+    # Prefer complete official results; otherwise pick the best coverage without
+    # replacing known current slots or tomorrow with missing/unknown values.
+    now=now_kyiv()
+    from rollover15 import reconcile
+    candidates=[rolled for data in candidates if (rolled:=reconcile(data,started_day,now)) is not None]
+    # The post-midnight publication timestamp may differ; reapply the notice watermark.
+    candidates=[data for data in candidates if not events.barrier(event,data)]
+    candidates,quality=adaptive_core.select(region,candidates,op.groups,now,previous)
+    for data in candidates:
         if not candidate_error(data,previous,now):
-            data["checkedAt"]=int(now_kyiv().timestamp())
-            data["scheduleSuspended"]=suspension(data)
-            data["revision"]=revision(data)
-            store(region,data)
-            finish(REGION,True,publication=timestamp(data))
-            return True
-    if previous and previous.get("lastUpdateStatus",{}).get("ok",True):
+            if not event and ((previous or {}).get("operationalEvent") or {}).get("kind")=="superseded":
+                data["operationalEvent"]=previous["operationalEvent"]
+            if event:
+                data["operationalEvent"]=event if event["kind"]!="emergency" else {**event,"kind":"superseded","supersededAt":int(timestamp(data))}
+            return await publish(data,quality)
+    if stale_backup is not None and can_bootstrap(region,previous,now,event):
+        stale=preview(stale_backup,region,op.groups,now)
+        if stale is not None:
+            stale["quality"]={**quality,"state":"stale-preview","selectedSource":stale["sourceId"]}
+            stale["revision"]=revision(stale)
+            store(region,stale)
+            finish(REGION,False,"stale_svitlobot_publication",timestamp(stale))
+            return False
+    if event and event.get("kind") in ("restored","uncertain") and previous is None:
+        from normalize import KYIV, STAMP
+        from datetime import datetime
+        previous={"regionId":region,"source":events.event_name(event),"sourceKind":"operator","sourceOrigin":"official",
+                  "sourceId":event["sourceId"],"publicationKind":"notice","fact":{"update":datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP),"data":{}},
+                  "operationalEvent":event,"attention":None,"operationalNotice":None,"scheduleSuspended":False}
+    if previous and (event or previous.get("lastUpdateStatus",{}).get("ok",True) or previous.get("quality")!=quality):
+        previous["quality"]=quality
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
         previous["revision"]=revision(previous)
         store(region,previous)
-    finish(REGION,False,"no_usable_source")
+    finish(REGION,False,"source_conflict" if quality["quarantined"] else "no_usable_source")
     return False
 
 async def collector(app):
-    # Independent per-region tasks; only three simultaneous network requests.
-    gate=asyncio.Semaphore(3)
+    # Three regional refreshes at once; Kyiv has an independent reserved lane.
+    from collector_policy14 import CollectorLanes
+    from rollover15 import poll_delay
+    from recovery17 import next_poll,failed_snapshot
+    lanes=CollectorLanes()
     async def one(region,op):
+        # Distribute the initial burst and prevent identical poll phases.
+        await asyncio.sleep(random.uniform(0,12))
+        failures=0
         while True:
+            before=None
             try:
-                async with gate:
+                async with lanes.gate_for(region):
+                    if region in ("kyiv","kyiv-region"):before=read(region)
                     app["monitor"].start(region,REGION)
-                    await refresh(app["session"],region,op,app["monitor"])
+                    ok=await asyncio.wait_for(refresh(app["session"],region,op,app["monitor"]),120)
+                failures=0 if ok else min(failures+1,10)
             except Exception as exc:
+                failures=min(failures+1,10)
                 app["monitor"].finish(region,REGION,False,error_code(exc))
                 LOG.error("Collector failure: %s (%s)",region,type(exc).__name__)
-            await asyncio.sleep(max(POLL,op.poll_interval))
+                if before:
+                    try:
+                        interrupted=failed_snapshot(region,before,read(region))
+                        if interrupted is not None:store(region,interrupted)
+                    except Exception as cache_exc:
+                        LOG.warning("%s: failed to mark interrupted refresh (%s)",region,type(cache_exc).__name__)
+            jitter=random.uniform(0,15)
+            delay=next_poll(region,max(POLL,op.poll_interval)+jitter,failures,jitter)
+            await asyncio.sleep(poll_delay(region,now_kyiv(),delay))
     tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
-           if r in FEEDS or (o.available and not o.by_address)]
+           if data_engine.sources(r) or r in FEEDS or (o.available and not o.by_address)]
     try:
         await asyncio.gather(*tasks)
     finally:
@@ -166,30 +330,34 @@ async def catalog(request):
     rows=[]
     for r,op in OPS.items():
         d=read(r)
-        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and not suspension(d) and now.timestamp()-checked_at(d)<1800)
+        current=bool(d and has_today(d,now) and d.get("lastUpdateStatus",{}).get("ok",False) and status_summary(d,op.groups,now)["mode"]=="scheduled")
         groups={"GPV"+g for g in op.groups}
         if d:
             for day in d["fact"]["data"].values(): groups.update(day.keys())
+        configured=bool(data_engine.sources(r)) or r in FEEDS or (op.available and not op.by_address)
+        if r in ("crimea","sevastopol"):configured=False
         rows.append({"id":r,"name":op.name,"site":op.site,
+                     "coverage":coverage09.coverage(r,op.groups,d,now,configured,bool(data_engine.sources(r))),
                      "groups":sorted(groups,key=lambda g:tuple(int(x) for x in g[3:].split(".")) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g) else (99999,)),
-                     "available":r in FEEDS or (op.available and not op.by_address),
+                     "zoneKeys":{g:r+":"+g for g in sorted(groups) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g)},
+                     "available":configured,
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
-                     "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":suspension(d)})
-    return reply({"regions":rows})
+                     "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":confirmed_suspension(d,now),"dataStatus":status_summary(d,op.groups,now)})
+    return reply({"regions":rows,"areaIndex":coverage09.area_index(OPS),"coverageScope":"operator-not-geographic-coverage"})
 
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)
     except Exception:coverage=None
-    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
+    return reply({"ok":True,"service":"Lampo","apiVersion":"1.6.4","dataEngineVersion":data_engine.VERSION,"settlements":coverage,"cached":sum(read(r) is not None for r in OPS),
                   "regions":len(OPS),"operatorHealth":request.app["monitor"].snapshot(request.app["monitor_config"])["summary"],"pushConfigured":bool(request.app["push"].credentials)})
 
 async def schedule(request):
     region=request.match_info["region"]
     if region not in OPS:
         return reply({"error":"Невідомий регіон"},404)
-    wire=REGIONAL_CACHE.wire(region)
+    wire=REGIONAL_CACHE.wire(region,OPS[region].groups,now_kyiv())
     if wire is None:
-        return reply({"error":"Графік ще недоступний"},503)
+        return reply({"error":"Графік ще недоступний","dataStatus":status_summary(None,OPS[region].groups,now_kyiv())},503)
     raw,etag,checked=wire
     headers={"ETag":etag,"Cache-Control":"private, no-store","X-Lampo-Checked-At":str(checked)}
     if request.headers.get("If-None-Match")==etag:
@@ -326,7 +494,7 @@ def report_period(data,group,now=None):
     cells=day(-1)+day(0)+day(1)
     at=48+now.hour*2+now.minute//30
     state=cells[at]
-    fresh=bool(data and not suspension(data) and not data.get("scheduleSuspended") and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and -300<=stamp-timestamp(data)<86400 and -300<=stamp-checked_at(data)<1800)
+    fresh=bool(data and not confirmed_suspension(data,now) and not data.get("scheduleSuspended") and data.get("lastUpdateStatus",{}).get("ok") and timestamp(data) and -300<=stamp-timestamp(data)<86400 and -300<=stamp-checked_at(data)<1800)
     if not fresh or state not in "12":
         return "unconfirmed",0,None
     start,end=at,at+1
@@ -571,3 +739,4 @@ def create_app():
 if __name__=="__main__":
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
     web.run_app(create_app(),host="127.0.0.1",port=int(os.environ.get("LAMPA_PORT","8765")),access_log=None)
+

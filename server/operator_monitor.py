@@ -14,6 +14,19 @@ from aiohttp import web
 LOG=logging.getLogger("lampa.monitor")
 KYIV=ZoneInfo("Europe/Kyiv")
 REGION="__collector__"
+# Explicit structural errors only: policy denials, transport failures and missing
+# publications are not evidence that the operator changed its format.
+SCHEMA_ERRORS=frozenset({
+    "invalid_schedule_payload","invalid_schedule_days","invalid_groups","invalid_hours","invalid_state",
+    "invalid_hour","invalid_json","invalid_queue_registry","invalid_time_registry","invalid_mykolaiv_payload",
+    "invalid_lviv_payload","invalid_schedule_element","invalid_group_length","unknown_time_slot",
+    "duplicate_schedule_element","duplicate_schedule_day","duplicate_group","wrong_menu_item",
+    "wrong_schedule_id","invalid_interval","invalid_zoe_payload","invalid_rivne_payload","invalid_poltava_payload","notice_layout_changed","unknown_group","wrong_region","invalid_day_publication","invalid_sumy_news","invalid_sumy_article",
+    "invalid_sumy_image","image_layout_changed","image_ocr_invalid","image_group_mismatch",
+    "image_duration_mismatch","image_empty_group_unverified","invalid_image_content_type","invalid_svitlobot_index","invalid_svitlobot_json","invalid_svitlobot_days",
+    "invalid_svitlobot_slots","invalid_svitlobot_intervals","svitlobot_interval_mismatch","wrong_svitlobot_group",
+    "invalid_svitlobot_timestamp"
+})
 HEADERS={"Cache-Control":"private, no-store","Pragma":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}
 
 def authorized(header,secret):
@@ -29,6 +42,8 @@ def authorized(header,secret):
 
 def error_code(exc):
     # Never expose exception messages: URLs or provider payloads may contain secrets.
+    from data_engine import SourceRejected
+    if isinstance(exc,SourceRejected):return exc.code
     name=type(exc).__name__
     status=getattr(exc,"status",None)
     if isinstance(status,int) and 400<=status<=599:return "HTTP "+str(status)
@@ -59,6 +74,9 @@ class Monitor:
             status TEXT NOT NULL DEFAULT 'never', error TEXT NOT NULL DEFAULT '',
             duration INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
             publication INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(region,source))""")
+            columns={row[1] for row in self.db.execute("PRAGMA table_info(operator_monitor)")}
+            if "schema_failures" not in columns:
+                self.db.execute("ALTER TABLE operator_monitor ADD COLUMN schema_failures INTEGER NOT NULL DEFAULT 0")
             self.db.execute("UPDATE operator_monitor SET status='interrupted', error='restart' WHERE status='running'")
     def _write(self,sql,args):
         try:
@@ -72,29 +90,32 @@ class Monitor:
         ON CONFLICT(region,source) DO UPDATE SET attempt=excluded.attempt,status='running',error=''""",(region,source,now))
     def finish(self,region,source,ok,error="",publication=0,now=None):
         now=int(time.time() if now is None else now)
-        self._write("""INSERT INTO operator_monitor(region,source,attempt,finished,success,status,error,failures,publication)
-        VALUES(?,?,?,?,?,?,?,?,?)
+        self._write("""INSERT INTO operator_monitor(region,source,attempt,finished,success,status,error,failures,publication,schema_failures)
+        VALUES(?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(region,source) DO UPDATE SET finished=excluded.finished,
           duration=MAX(0,excluded.finished-operator_monitor.attempt),
           success=CASE WHEN excluded.status='ok' THEN excluded.success ELSE operator_monitor.success END,
           status=excluded.status,error=excluded.error,
           failures=CASE WHEN excluded.status='ok' THEN 0 ELSE operator_monitor.failures+1 END,
+          schema_failures=CASE WHEN excluded.schema_failures=1 THEN MIN(operator_monitor.schema_failures+1,1000000) ELSE 0 END,
           publication=CASE WHEN excluded.status='ok' THEN excluded.publication ELSE operator_monitor.publication END""",
-          (region,source,now,now,now if ok else 0,"ok" if ok else "error","" if ok else error,0 if ok else 1,int(publication or 0)))
+          (region,source,now,now,now if ok else 0,"ok" if ok else "error","" if ok else error,0 if ok else 1,int(publication or 0),int(not ok and error in SCHEMA_ERRORS)))
     def snapshot(self,configured,now=None):
         now=int(time.time() if now is None else now)
         try:
-            records={(x[0],x[1]):dict(zip(("attempt","finished","lastSuccess","status","error","durationSeconds","consecutiveFailures","publication"),x[2:]))
-                     for x in self.db.execute("SELECT region,source,attempt,finished,success,status,error,duration,failures,publication FROM operator_monitor")}
+            records={(x[0],x[1]):dict(zip(("attempt","finished","lastSuccess","status","error","durationSeconds","consecutiveFailures","publication","consecutiveSchemaFailures"),x[2:]))
+                     for x in self.db.execute("SELECT region,source,attempt,finished,success,status,error,duration,failures,publication,schema_failures FROM operator_monitor")}
         except sqlite3.Error:
             self.persistent=False
             records={}
         def row(region,key,name,interval,enabled):
-            value=records.get((region,key),{"attempt":0,"finished":0,"lastSuccess":0,"status":"never","error":"","durationSeconds":0,"consecutiveFailures":0,"publication":0}).copy()
+            value=records.get((region,key),{"attempt":0,"finished":0,"lastSuccess":0,"status":"never","error":"","durationSeconds":0,"consecutiveFailures":0,"publication":0,"consecutiveSchemaFailures":0}).copy()
             value.update({"name":name,"id":key})
             if not enabled:value["status"]="disabled"
             elif value["status"]=="ok" and now-value["lastSuccess"]>max(1800,interval*3):value["status"]="stale"
             elif value["status"]=="running" and now-value["attempt"]>max(1800,interval*3):value["status"]="stalled"
+            count=value["consecutiveSchemaFailures"]
+            value["schemaState"]="unknown" if not enabled or value["status"] in ("never","interrupted") else "suspected-change" if count>=3 else "malformed" if count else "no-recent-structural-errors"
             return value
         rows=[]
         for region,name,enabled,interval,sources in configured:
@@ -121,10 +142,18 @@ class Monitor:
 def configuration(ops,feeds,address_type,poll):
     result=[]
     for r,op in ops.items():
-        enabled=r in feeds or (op.available and not op.by_address)
-        sources=[("mirror",feeds[r][2])] if r in feeds else []
+        from data_engine import sources as direct_sources, regional_provider
+        enabled=bool(direct_sources(r)) or r in feeds or (op.available and not op.by_address)
+        sources=[(key,name) for key,name,_ in direct_sources(r)]
+        import partner16
+        if partner16.config(r):sources.insert(0,(partner16.KEY,partner16.NAME))
         if r not in ("crimea","sevastopol"):
-            sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type))
+            sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type) and regional_provider(src,r))
+        from operational_events import SUPPORTED,KEY,NAME
+        if r in SUPPORTED:sources.append((KEY,NAME))
+        import koda16
+        if koda16.enabled(r):sources.append((koda16.KEY,koda16.NAME))
+        if r in feeds:sources.append(("mirror",feeds[r][2]))
         result.append((r,op.name,enabled,max(poll,op.poll_interval),sources))
     return result
 
@@ -136,7 +165,7 @@ def page(data):
     names={"ok":"Працює","error":"Помилка","never":"Ще не перевірено","running":"Перевірка","disabled":"Не підтримується","stale":"Застаріло","interrupted":"Перервано","stalled":"Зависло"}
     def tr(r,kind):
         status=r["status"]; label=names.get(status,status)
-        return '<tr><td>'+esc(kind)+'</td><td>'+esc(r["name"])+'</td><td class="'+esc(status)+'">'+esc(label)+'</td><td>'+esc(_stamp(r["attempt"]))+'</td><td>'+esc(_stamp(r["lastSuccess"]))+'</td><td>'+esc(_stamp(r["publication"]))+'</td><td>'+esc(r["durationSeconds"])+' с</td><td>'+esc(r["consecutiveFailures"])+'</td><td>'+esc(r["error"] or "—")+'</td></tr>'
+        return '<tr><td>'+esc(kind)+'</td><td>'+esc(r["name"])+'</td><td class="'+esc(status)+'">'+esc(label)+'</td><td>'+esc(_stamp(r["attempt"]))+'</td><td>'+esc(_stamp(r["lastSuccess"]))+'</td><td>'+esc(_stamp(r["publication"]))+'</td><td>'+esc(r["durationSeconds"])+' с</td><td>'+esc(r["consecutiveFailures"])+'</td><td>'+esc(r["error"] or "—")+(' · ⚠ Формат джерела' if r.get("schemaState")=="suspected-change" else "")+'</td></tr>'
     rows=data["operators"]
     totals=" · ".join(esc(names[k])+": "+str(sum(r["status"]==k for r in rows)) for k in names if any(r["status"]==k for r in rows))
     body=""
@@ -156,3 +185,4 @@ async def dashboard(request):
     data=request.app["monitor"].snapshot(request.app["monitor_config"])
     if request.path.endswith(".json"):return web.json_response(data,headers=HEADERS)
     return web.Response(text=page(data),content_type="text/html",headers=HEADERS)
+

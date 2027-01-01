@@ -35,6 +35,30 @@ class OperatorMonitorTest(unittest.TestCase):
             m.finish("r",REGION,False,"no_usable_source",now=2003)
             self.assertEqual(m.snapshot(config,2003)["operators"][0]["lastSuccess"],131)
             m.close()
+    def test_schema_drift_is_separate_from_transport_and_persists(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"monitor.db"
+            config=[("r","R",True,300,[("s","Source")])]
+            m=Monitor(path)
+            def row():return m.snapshot(config,110)["operators"][0]["sources"][0]
+            for code in ("timeout","robots_http_403","schedule_not_published"):
+                m.finish("r","s",False,code,now=100)
+            self.assertEqual(row()["consecutiveSchemaFailures"],0)
+            for _ in range(3):
+                m.start("r","s",101)
+                m.finish("r","s",False,"invalid_schedule_payload",now=102)
+            self.assertEqual(row()["schemaState"],"suspected-change")
+            self.assertIn("Формат джерела",page(m.snapshot(config,110)))
+            m.close()
+            m=Monitor(path)
+            self.assertEqual(row()["consecutiveSchemaFailures"],3)
+            m.finish("r","s",False,"http_503",now=103)
+            self.assertEqual(row()["consecutiveSchemaFailures"],0)
+            m.finish("r","s",False,"notice_layout_changed",now=104)
+            self.assertEqual(row()["schemaState"],"malformed")
+            m.finish("r","s",True,now=105)
+            self.assertEqual(row()["schemaState"],"no-recent-structural-errors")
+            m.close()
     def test_auth(self):
         secret="a"*40
         self.assertFalse(authorized("Bearer "+secret,""))
@@ -66,3 +90,4 @@ class OperatorMonitorTest(unittest.TestCase):
         self.assertEqual(m.snapshot(config,2000)["summary"]["unavailable"],1)
 
 if __name__=="__main__":unittest.main()
+

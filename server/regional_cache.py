@@ -7,7 +7,10 @@ import re
 import json
 import os
 from pathlib import Path
-from reliability import checked_at, revision, suspension
+from reliability import checked_at, revision, confirmed_suspension, status_summary
+from datetime import datetime
+from normalize import KYIV
+from data_engine import excluded_schedule
 
 
 def signature(st):
@@ -20,14 +23,33 @@ class Entry:
         self.data = data
         self.weight = max(1024, stamp[2] * 12)
         self.response = None
+        self.response_state = None
 
-    def wire(self):
-        if self.response is None:
+    def wire(self, groups=None, now=None):
+        now=now or datetime.now(KYIV)
+        # Production supplies the operator's full group registry; callers using
+        # the old cache interface still receive a compatible payload.
+        if groups is None:
+            groups={g[3:] for rows in self.data["fact"]["data"].values() if isinstance(rows,dict)
+                    for g in rows if isinstance(g,str) and g.startswith("GPV")}
+        status=status_summary(self.data,groups,now)
+        suspended=confirmed_suspension(self.data,now)
+        state=(status,suspended)
+        if self.response is None or self.response_state!=state:
             data = dict(self.data)
             checked = checked_at(data)
             data.pop("checkedAt", None)
-            data["scheduleSuspended"] = suspension(data)
+            if data.get("sourceOrigin")=="third-party-mirror" or data.get("sourceKind") in {"dtek-mirror","public-mirror"} and data.get("sourceOrigin")!="official":
+                data["attention"]=None
+                data.pop("operationalNotice",None)
+            data["scheduleSuspended"] = suspended
+            data["dataStatus"] = status
+            self.response_state = state
             data["revision"] = revision(data)
+            # Beta9 requires the historical DTEK wire enum. Keep actual provenance explicit.
+            if data.get("sourceKind")=="operator" and data.get("regionId") in {"kyiv","kyiv-region","odesa","dnipro"}:
+                data["sourceOrigin"]=data.get("sourceOrigin","operator-feed")
+                data["sourceKind"]="dtek-mirror"
             raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             self.response = raw, '"' + hashlib.sha256(raw).hexdigest() + '"', checked
         return self.response
@@ -77,10 +99,14 @@ class RegionalCache:
             if before != after or after != signature(path.stat()):
                 return None
             if not (isinstance(data, dict) and isinstance(data.get("fact"), dict)
-                    and isinstance(data["fact"].get("data"), dict)):
+                    and isinstance(data["fact"].get("data"), dict)
+                    and all(isinstance(rows,dict) and all(isinstance(row,dict) for row in rows.values())
+                            for rows in data["fact"]["data"].values())):
                 return None
         except (OSError, ValueError, RecursionError):
             self.invalidate(region)
+            return None
+        if excluded_schedule(data):
             return None
         entry = Entry(after, data)
         if self.max_entries > 0 and entry.weight <= self.max_weight:
@@ -94,6 +120,7 @@ class RegionalCache:
         entry = self._entry(region)
         return deepcopy(entry.data) if entry is not None else None
 
-    def wire(self, region):
+    def wire(self, region, groups=None, now=None):
         entry = self._entry(region)
-        return entry.wire() if entry is not None else None
+        return entry.wire(groups,now) if entry is not None else None
+

@@ -1,5 +1,7 @@
 """Public JSON feeds, validated without changing half-hour meanings."""
 import json
+import asyncio
+import aiohttp
 import re
 from datetime import datetime, timedelta
 from normalize import KYIV, STAMP, timestamp
@@ -36,6 +38,8 @@ def constrain_groups(data, region, groups):
     for day,values in list(days.items()):
         days[day]={g:h for g,h in values.items() if g in allowed}
         if not days[day]:del days[day]
+    if isinstance(data.get("dayPublications"),dict):
+        data["dayPublications"]={k:v for k,v in data["dayPublications"].items() if k in days}
     return data
 
 def convert(region, raw, now):
@@ -74,17 +78,69 @@ def convert(region, raw, now):
         if out: days[str(int(datetime.combine(day,datetime.min.time(),KYIV).timestamp()))]=out
     data={"regionId":region,"source":source,"sourceKind":"dtek-mirror" if region in DTEK else "public-mirror",
           "fact":{"update":fact.get("update") or fact.get("updateFact") or "","data":days},
-          "attention":raw.get("attention"),"lastUpdateStatus":{"ok":True,"status":"parsed"}}
+          "sourceOrigin":"third-party-mirror","attention":None,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
     today=str(int(datetime.combine(now.date(),datetime.min.time(),KYIV).timestamp()))
     if today not in days or not timestamp(data) or timestamp(data)>now.timestamp()+300: raise ValueError("invalid date or publication time")
     return data
 
-async def fetch_mirror(session,region,now):
+async def fetch_legacy_mirror(session,region,now):
     url=FEEDS[region][0]
+    priority=region in ("kyiv","kyiv-region")
+    if priority:
+        from kyiv13 import check_backoff,http_failure
+        check_backoff()
     async with session.get(url,headers={"User-Agent":"Lampo/0.5 (+https://github.com/mufi4ek/lampo)","Accept":"application/json"},allow_redirects=False) as response:
+        if priority and response.status!=200:raise http_failure(response.status,response.headers)
         response.raise_for_status()
         chunks=bytearray()
         async for chunk in response.content.iter_chunked(16384):
             chunks.extend(chunk)
             if len(chunks)>2*1024*1024: raise ValueError("oversized feed")
-        return convert(region,json.loads(chunks),now)
+        raw=json.loads(chunks)
+        if region in ("kyiv","kyiv-region"):
+            from data_engine import SourceRejected
+            meta=raw.get("meta") if isinstance(raw,dict) else None
+            if isinstance(meta,dict) and ("emergency" in meta and meta["emergency"] is not False
+                                          or meta.get("bulletin") in ("active","partial","disruption")):
+                raise SourceRejected("mirror_operational_uncertain")
+        return convert(region,raw,now)
+
+async def fetch_mirror(session,region,now,previous=None,*,allow_stale=False):
+    if region not in ("kyiv","kyiv-region"):return await fetch_legacy_mirror(session,region,now)
+    from data_engine import SourceRejected,candidate_error,coverage,rank_candidates
+    from adaptive_core import validate,select
+    import kyiv13
+    groups=kyiv13.REGIONS[region][1]
+    def eligible(candidate):
+        candidate=constrain_groups(candidate,region,groups)
+        return not (validate(candidate,region,groups,now) or candidate_error(candidate,previous,now))
+    legacy=None
+    try:
+        candidate=await asyncio.wait_for(fetch_legacy_mirror(session,region,now),8)
+        if eligible(candidate):
+            legacy=candidate
+            # No need to fetch a second dataset if both days are complete and
+            # the legacy snapshot does not regress the known publication.
+            if (coverage(candidate,groups,now)==48*len(groups)
+                and coverage(candidate,groups,now+timedelta(days=1))==48*len(groups)
+                and rank_candidates([candidate],groups,now,previous)):
+                return candidate
+    except (ValueError,OSError,TimeoutError,aiohttp.ClientError) as exc:
+        if isinstance(exc,SourceRejected) and exc.code in ("mirror_operational_uncertain","http_403","http_429","http_503","svitlobot_backoff"):raise
+    try:
+        if allow_stale:
+            from stale17 import MAX_AGE
+            alternate=await kyiv13.fetch(session,region,now,max_age=MAX_AGE)
+        else:alternate=await kyiv13.fetch(session,region,now)
+    except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
+        if legacy is not None and rank_candidates([legacy],groups,now,previous):return legacy
+        raise
+    candidates=([legacy] if legacy is not None else [])+([alternate] if eligible(alternate) else [])
+    ranked,quality=select(region,candidates,groups,now,previous)
+    if ranked:return ranked[0]
+    if allow_stale:
+        from stale17 import can_bootstrap,preview
+        if can_bootstrap(region,previous,now):
+            stale=preview(alternate,region,groups,now)
+            if stale is not None:return stale
+    raise SourceRejected("mirror_source_conflict" if quality["quarantined"] else "no_usable_mirror")

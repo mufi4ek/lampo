@@ -52,7 +52,7 @@ jobs:
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.Autonomy133Test
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.Transport136Test
           java -ea -cp /tmp/lampo-tests ua.svitlo.app.Planner140Test
-          python3 -m pip install aiohttp
+          python3 -m pip install aiohttp 'Pillow>=11,<14'
           cd server
           python3 -m py_compile api.py shares.py usage.py reports.py push.py reliability.py weather150.py settlements108.py
           python3 -m unittest discover -v
@@ -64,3 +64,4 @@ jobs:
           javac -d /tmp/lampo-web-contract app/src/main/java/ua/svitlo/app/Schedule.java tests/WebContract152Test.java
           java -ea -cp /tmp/lampo-web-contract ua.svitlo.app.WebContract152Test
           node --test pwa/tests/*.test.mjs
+

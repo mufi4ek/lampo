@@ -13,6 +13,8 @@ def complete_operator_day(data, groups, now, previous=None):
             return False
     # Do not silently discard already-published tomorrow groups or known slots.
     tomorrow=str(int(datetime.combine(now.date()+timedelta(days=1),datetime.min.time(),KYIV).timestamp()))
+    from rollover15 import protects_cached_day
+    if not protects_cached_day(data.get("regionId"),previous,tomorrow,now):return True
     old=(previous or {}).get("fact",{}).get("data",{}).get(tomorrow,{})
     new=data.get("fact",{}).get("data",{}).get(tomorrow,{})
     for group,hours in old.items():
@@ -22,3 +24,4 @@ def complete_operator_day(data, groups, now, previous=None):
                 replacement=new.get(group,{}).get(h)
                 if replacement in ("",None,"unknown","s00"):return False
     return True
+
