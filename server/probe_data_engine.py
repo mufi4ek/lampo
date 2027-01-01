@@ -9,6 +9,8 @@ import data_engine
 from normalize import KYIV
 from reliability import status_summary
 from regional_adapters import SOURCES
+from regional09 import SOURCES as EXTRA
+from normalize import observation_stamp
 
 def groups_for(region):
     if region=="kyiv":return [f"{n}.1" for n in range(1,61)]
@@ -25,6 +27,7 @@ async def probe(region,session):
         out["sourceId"]=key
         data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,groups,datetime.now(KYIV)),45)
         now=datetime.now(KYIV)
+        data=observation_stamp(data,None,now)
         data["checkedAt"]=int(now.timestamp())
         reason=data_engine.candidate_error(data,None,now)
         if reason:raise data_engine.SourceRejected(reason)
@@ -45,7 +48,7 @@ async def main(regions):
             print(json.dumps(await probe(region,session),ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
-    choices=sorted(set(data_engine.DTEK)|set(SOURCES))
+    choices=sorted(set(data_engine.DTEK)|set(SOURCES)|set(EXTRA))
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("regions",nargs="*",metavar="REGION",help="available: "+", ".join(choices))
     args=parser.parse_args()

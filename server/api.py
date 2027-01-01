@@ -33,6 +33,7 @@ from source_policy200 import complete_operator_day
 import data_engine
 import adaptive_core
 import adaptive_history
+import coverage09
 import time
 
 ALIASES = {"dtek-krem":"kyiv-region", "dtek-kem":"kyiv", "dtek-oem":"odesa", "dtek-dnem":"dnipro"}
@@ -162,6 +163,7 @@ async def refresh(session,region,op,monitor=None):
         start(key)
         try:
             data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),min(45,remaining()))
+            data=observation_stamp(data,previous,now)
             reason=reject(data)
             if not reason and not complete(data):reason="incomplete_coverage"
             source_result(key,reason,timestamp(data))
@@ -266,13 +268,16 @@ async def catalog(request):
         groups={"GPV"+g for g in op.groups}
         if d:
             for day in d["fact"]["data"].values(): groups.update(day.keys())
+        configured=bool(data_engine.sources(r)) or r in FEEDS or (op.available and not op.by_address)
+        if r in ("crimea","sevastopol"):configured=False
         rows.append({"id":r,"name":op.name,"site":op.site,
+                     "coverage":coverage09.coverage(r,op.groups,d,now,configured,bool(data_engine.sources(r))),
                      "groups":sorted(groups,key=lambda g:tuple(int(x) for x in g[3:].split(".")) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g) else (99999,)),
                      "zoneKeys":{g:r+":"+g for g in sorted(groups) if re.fullmatch(r"GPV[0-9]+(?:\.[0-9]+)?",g)},
-                     "available":bool(data_engine.sources(r)) or r in FEEDS or (op.available and not op.by_address),
+                     "available":configured,
                      "address":op.lookup is not None,"note":op.note,"cached":d is not None,
                      "current":current,"source":d.get("source") if d else None,"sources":source_matrix(r,op,FEEDS,DTEK),"checkedAt":checked_at(d),"suspended":confirmed_suspension(d,now),"dataStatus":status_summary(d,op.groups,now)})
-    return reply({"regions":rows})
+    return reply({"regions":rows,"areaIndex":coverage09.area_index(OPS),"coverageScope":"operator-not-geographic-coverage"})
 
 async def health(request):
     try:coverage=await asyncio.to_thread(Settlements(CACHE/"settlements.sqlite3").coverage)

@@ -21,7 +21,7 @@ SCHEMA_ERRORS=frozenset({
     "invalid_hour","invalid_json","invalid_queue_registry","invalid_time_registry","invalid_mykolaiv_payload",
     "invalid_lviv_payload","invalid_schedule_element","invalid_group_length","unknown_time_slot",
     "duplicate_schedule_element","duplicate_schedule_day","duplicate_group","wrong_menu_item",
-    "wrong_schedule_id","invalid_interval","notice_layout_changed","unknown_group","wrong_region"
+    "wrong_schedule_id","invalid_interval","invalid_zoe_payload","invalid_rivne_payload","invalid_poltava_payload","notice_layout_changed","unknown_group","wrong_region"
 })
 HEADERS={"Cache-Control":"private, no-store","Pragma":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}
 

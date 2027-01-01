@@ -1,20 +1,22 @@
 """First-party Lampo schedule adapters. No user addresses or authentication data."""
 import asyncio
+import aiohttp
 import json
 import weakref
 from email.utils import parsedate_to_datetime
 import re
 import time
-from datetime import datetime, timedelta, time as midnight
+from datetime import datetime, date, timedelta, time as midnight
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 from normalize import KYIV, STAMP, timestamp, has_today, should_replace
 from reliability import confirmed_suspension, notice_suspends
 import regional_adapters as regional
+import regional09
 from adaptive_decoder import decode, decode_all
 from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.8"
+VERSION = "0.9"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -126,8 +128,16 @@ def retry_delay(value):
         except (TypeError,ValueError,OverflowError,AttributeError):seconds=0
     return max(0,min(3600,seconds))
 
-async def read_bounded(session,url,limit=MAX_BYTES):
-    async with session.get(url,headers={"User-Agent":AGENT,"Accept":"application/json,text/html,text/plain"},allow_redirects=False) as response:
+async def read_bounded(session,url,limit=MAX_BYTES,*,schedule_day=None):
+    options={"headers":{"User-Agent":AGENT,"Accept":"application/json,text/html,text/plain"},"allow_redirects":False}
+    if schedule_day is not None:
+        # This public form only reads a date-based regional schedule. Never
+        # permit arbitrary POST bodies, URLs, identity or address parameters.
+        if url!=regional09.POE_URL or type(schedule_day) is not date:raise SourceRejected("unknown_source")
+        options["data"]={"seldate":json.dumps({"date_in":schedule_day.strftime("%d-%m-%Y")})}
+        request=session.post(url,**options)
+    else:request=session.get(url,**options)
+    async with request as response:
         if response.status==404 and url.endswith("/robots.txt"):return "User-agent: *\nDisallow:"
         if response.status!=200:raise SourceRejected("http_"+str(response.status),retry_delay(response.headers.get("Retry-After")))
         data=bytearray()
@@ -156,7 +166,8 @@ async def permitted(session,url):
         (parser.crawl_delay("LampoDataEngine") or 0)>300 or parser.request_rate("LampoDataEngine") is not None)
 
 REFERENCE_CACHE={}
-async def approved_read(session,url):
+async def approved_read(session,url,*,schedule_day=None):
+    if schedule_day is not None and (url!=regional09.POE_URL or type(schedule_day) is not date):raise SourceRejected("unknown_source")
     host=urlsplit(url).netloc.lower()
     loop=asyncio.get_running_loop()
     gates=LOOP_GATES.setdefault(loop,{})
@@ -177,7 +188,7 @@ async def approved_read(session,url):
             if wait>0:await asyncio.sleep(wait)
         gate["last"]=time.monotonic()
         try:
-            return await read_bounded(session,url)
+            return await read_bounded(session,url,schedule_day=schedule_day) if schedule_day is not None else await read_bounded(session,url)
         except SourceRejected as exc:
             if exc.code in ("http_403","http_429","http_503"):
                 minimum=900 if exc.code=="http_403" else 300
@@ -209,13 +220,20 @@ async def fetch(session,region,key,url,groups,now):
     if key=="engine:lviv":
         today=await read(url)
         try:tomorrow=await read(regional.LV_TOMORROW)
-        except (ValueError,OSError,TimeoutError):tomorrow=None
+        except (ValueError,OSError,TimeoutError,aiohttp.ClientError):tomorrow=None
         return regional.parse_lviv(today,tomorrow,groups,now)
     if key=="engine:chernivtsi":
         today=await read(url)
         try:tomorrow=await read(regional.CV_TOMORROW)
-        except (ValueError,OSError,TimeoutError):tomorrow=None
+        except (ValueError,OSError,TimeoutError,aiohttp.ClientError):tomorrow=None
         return regional.parse_chernivtsi(today,tomorrow,groups,now)
+    if key=="engine:zaporizhzhia":return regional09.parse_zoe(await read(url),groups,now)
+    if key=="engine:rivne":return regional09.parse_rivne(await read(url),groups,now)
+    if key=="engine:poltava":
+        today=await approved_read(session,url,schedule_day=now.astimezone(KYIV).date())
+        try:tomorrow=await approved_read(session,url,schedule_day=now.astimezone(KYIV).date()+timedelta(days=1))
+        except (ValueError,OSError,TimeoutError,aiohttp.ClientError):tomorrow=None
+        return regional09.parse_poltava(today,tomorrow,groups,now)
     return parse_dtek(region,await read(url),groups,now)
 
 def excluded_schedule(data):

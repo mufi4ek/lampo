@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 import regional_adapters as regional
+import regional09
 
 DTEK={"kyiv":"kem","kyiv-region":"krem","odesa":"oem","dnipro":"dnem","cek":"dnem"}
 
@@ -27,6 +28,8 @@ def build_registry():
     }
     for region,(key,name,url) in regional.SOURCES.items():
         registry[region]=(Source(region,key,name,url,extra[region]),)
+    for region,(key,name,url) in regional09.SOURCES.items():
+        registry[region]=(Source(region,key,name,url,(url,)),)
     for items in registry.values():
         for spec in items:
             for url in spec.endpoints:

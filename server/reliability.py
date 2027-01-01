@@ -77,7 +77,7 @@ def status_summary(data,groups,now):
 
 def revision(data):
     if not isinstance(data,dict):return ""
-    payload={k:data.get(k) for k in ("regionId","fact","attention","operationalNotice","operationalEvent","sourceOrigin","lastUpdateStatus","scheduleSuspended")}
+    payload={k:data.get(k) for k in ("regionId","fact","attention","operationalNotice","operationalEvent","dayPublications","sourceOrigin","lastUpdateStatus","scheduleSuspended")}
     return hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
 
 def source_matrix(region,op,feeds,dtek):

@@ -73,7 +73,7 @@ class CoreTests(unittest.TestCase):
         ranked,quality=select("kyiv-region",[self.candidate(),emergency()],GROUPS,NOW,None)
         self.assertEqual(ranked[0]["operationalNotice"]["kind"],"emergency")
     def test_registry_operator_identity_and_exact_path(self):
-        self.assertEqual(len(REGISTRY),8)
+        self.assertEqual(len(REGISTRY),11)
         s=REGISTRY["kyiv-region"][0]
         self.assertIsNone(get("kyiv",s.key,s.url))
         self.assertFalse(s.allows(s.url+"?redirect=other"))
