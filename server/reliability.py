@@ -107,4 +107,7 @@ def source_matrix(region,op,feeds,dtek):
     from operational_events import SUPPORTED,NAME
     if region in SUPPORTED:choices.append({"kind":"notice","name":NAME})
     if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
+    if region in ("kyiv","kyiv-region"):
+        from kyiv13 import NAME
+        choices.append({"kind":"mirror","name":NAME})
     return choices

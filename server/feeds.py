@@ -1,5 +1,7 @@
 """Public JSON feeds, validated without changing half-hour meanings."""
 import json
+import asyncio
+import aiohttp
 import re
 from datetime import datetime, timedelta
 from normalize import KYIV, STAMP, timestamp
@@ -81,7 +83,7 @@ def convert(region, raw, now):
     if today not in days or not timestamp(data) or timestamp(data)>now.timestamp()+300: raise ValueError("invalid date or publication time")
     return data
 
-async def fetch_mirror(session,region,now):
+async def fetch_legacy_mirror(session,region,now):
     url=FEEDS[region][0]
     async with session.get(url,headers={"User-Agent":"Lampo/0.5 (+https://github.com/mufi4ek/lampo)","Accept":"application/json"},allow_redirects=False) as response:
         response.raise_for_status()
@@ -89,5 +91,31 @@ async def fetch_mirror(session,region,now):
         async for chunk in response.content.iter_chunked(16384):
             chunks.extend(chunk)
             if len(chunks)>2*1024*1024: raise ValueError("oversized feed")
-        return convert(region,json.loads(chunks),now)
+        raw=json.loads(chunks)
+        if region in ("kyiv","kyiv-region"):
+            from data_engine import SourceRejected
+            meta=raw.get("meta") if isinstance(raw,dict) else None
+            if isinstance(meta,dict) and ("emergency" in meta and meta["emergency"] is not False
+                                          or meta.get("bulletin") in ("active","partial","disruption")):
+                raise SourceRejected("mirror_operational_uncertain")
+        return convert(region,raw,now)
+
+async def fetch_mirror(session,region,now):
+    if region not in ("kyiv","kyiv-region"):return await fetch_legacy_mirror(session,region,now)
+    from data_engine import SourceRejected
+    import kyiv13
+    from data_engine import candidate_error,coverage
+    legacy=None
+    try:
+        candidate=await asyncio.wait_for(fetch_legacy_mirror(session,region,now),8)
+        if not candidate_error(candidate,None,now):
+            legacy=candidate
+            groups=kyiv13.REGIONS[region][1]
+            if coverage(candidate,groups,now)==48*len(groups):return candidate
+    except (ValueError,OSError,TimeoutError,aiohttp.ClientError) as exc:
+        if isinstance(exc,SourceRejected) and exc.code=="mirror_operational_uncertain":raise
+    try:return await kyiv13.fetch(session,region,now)
+    except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
+        if legacy is not None:return legacy
+        raise
 

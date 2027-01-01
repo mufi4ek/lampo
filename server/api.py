@@ -142,9 +142,9 @@ async def refresh(session,region,op,monitor=None):
         QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
-            data=await asyncio.wait_for(fetch_mirror(session,region,now),min(25,remaining()))
+            data=await asyncio.wait_for(fetch_mirror(session,region,now),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
             data=constrain_groups(data,region,op.groups)
-            data["sourceId"]="mirror"
+            if data.get("sourceId")!="mirror:svitlobot":data["sourceId"]="mirror"
             data["sourceOrigin"]="third-party-mirror"
             data["attention"]=None
             reason=reject(data)

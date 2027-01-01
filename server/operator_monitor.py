@@ -23,7 +23,9 @@ SCHEMA_ERRORS=frozenset({
     "duplicate_schedule_element","duplicate_schedule_day","duplicate_group","wrong_menu_item",
     "wrong_schedule_id","invalid_interval","invalid_zoe_payload","invalid_rivne_payload","invalid_poltava_payload","notice_layout_changed","unknown_group","wrong_region","invalid_day_publication","invalid_sumy_news","invalid_sumy_article",
     "invalid_sumy_image","image_layout_changed","image_ocr_invalid","image_group_mismatch",
-    "image_duration_mismatch","image_empty_group_unverified","invalid_image_content_type"
+    "image_duration_mismatch","image_empty_group_unverified","invalid_image_content_type","invalid_svitlobot_index","invalid_svitlobot_json","invalid_svitlobot_days",
+    "invalid_svitlobot_slots","invalid_svitlobot_intervals","svitlobot_interval_mismatch","wrong_svitlobot_group",
+    "invalid_svitlobot_timestamp"
 })
 HEADERS={"Cache-Control":"private, no-store","Pragma":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}
 
