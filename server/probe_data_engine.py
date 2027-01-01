@@ -49,7 +49,8 @@ async def main(regions):
             print(json.dumps(await probe(region,session),ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
-    choices=sorted(set(data_engine.DTEK)|set(SOURCES)|set(EXTRA))
+    from source_registry import REGISTRY
+    choices=sorted(REGISTRY)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("regions",nargs="*",metavar="REGION",help="available: "+", ".join(choices))
     args=parser.parse_args()

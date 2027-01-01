@@ -13,10 +13,11 @@ from normalize import KYIV, STAMP, timestamp, has_today, should_replace, day_pub
 from reliability import confirmed_suspension, notice_suspends
 import regional_adapters as regional
 import regional09
+import regional11
 from adaptive_decoder import decode, decode_all
 from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.10"
+VERSION = "0.11"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -138,8 +139,10 @@ def retry_delay(value):
         except (TypeError,ValueError,OverflowError,AttributeError):seconds=0
     return max(0,min(3600,seconds))
 
-async def read_bounded(session,url,limit=MAX_BYTES,*,schedule_day=None):
+async def read_bounded(session,url,limit=MAX_BYTES,*,schedule_day=None,binary=False):
+    if binary and (schedule_day is not None or not regional11.IMAGE.fullmatch(url)):raise SourceRejected("unknown_source")
     options={"headers":{"User-Agent":AGENT,"Accept":"application/json,text/html,text/plain"},"allow_redirects":False}
+    if binary:options["headers"]["Accept"]="image/png"
     if schedule_day is not None:
         # This public form only reads a date-based regional schedule. Never
         # permit arbitrary POST bodies, URLs, identity or address parameters.
@@ -150,11 +153,12 @@ async def read_bounded(session,url,limit=MAX_BYTES,*,schedule_day=None):
     async with request as response:
         if response.status==404 and url.endswith("/robots.txt"):return "User-agent: *\nDisallow:"
         if response.status!=200:raise SourceRejected("http_"+str(response.status),retry_delay(response.headers.get("Retry-After")))
+        if binary and response.headers.get("Content-Type","").split(";")[0].strip().lower()!="image/png":raise SourceRejected("invalid_image_content_type")
         data=bytearray()
         async for part in response.content.iter_chunked(16384):
             data.extend(part)
             if len(data)>limit:raise SourceRejected("oversized_response")
-        return data.decode("utf-8")
+        return bytes(data) if binary else data.decode("utf-8")
 
 async def permitted(session,url):
     """Respect robots.txt; unavailable policy or explicit exclusion means do not crawl."""
@@ -176,7 +180,8 @@ async def permitted(session,url):
         (parser.crawl_delay("LampoDataEngine") or 0)>300 or parser.request_rate("LampoDataEngine") is not None)
 
 REFERENCE_CACHE={}
-async def approved_read(session,url,*,schedule_day=None):
+async def approved_read(session,url,*,schedule_day=None,binary=False):
+    if binary and (schedule_day is not None or not regional11.IMAGE.fullmatch(url)):raise SourceRejected("unknown_source")
     if schedule_day is not None and (url!=regional09.POE_URL or type(schedule_day) is not date):raise SourceRejected("unknown_source")
     host=urlsplit(url).netloc.lower()
     loop=asyncio.get_running_loop()
@@ -198,7 +203,7 @@ async def approved_read(session,url,*,schedule_day=None):
             if wait>0:await asyncio.sleep(wait)
         gate["last"]=time.monotonic()
         try:
-            return await read_bounded(session,url,schedule_day=schedule_day) if schedule_day is not None else await read_bounded(session,url)
+            return await read_bounded(session,url,schedule_day=schedule_day) if schedule_day is not None else await read_bounded(session,url,binary=True) if binary else await read_bounded(session,url)
         except SourceRejected as exc:
             if exc.code in ("http_403","http_429","http_503"):
                 minimum=900 if exc.code=="http_403" else 300
@@ -237,6 +242,7 @@ async def fetch(session,region,key,url,groups,now):
         try:tomorrow=await read(regional.CV_TOMORROW)
         except (ValueError,OSError,TimeoutError,aiohttp.ClientError):tomorrow=None
         return regional.parse_chernivtsi(today,tomorrow,groups,now)
+    if key==regional11.KEY:return await regional11.fetch(session,groups,now)
     if key=="engine:zaporizhzhia":return regional09.parse_zoe(await read(url),groups,now)
     if key=="engine:rivne":return regional09.parse_rivne(await read(url),groups,now)
     if key=="engine:poltava":
