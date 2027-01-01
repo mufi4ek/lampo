@@ -31,14 +31,14 @@ def reject(code):
     from data_engine import SourceRejected
     raise SourceRejected(code)
 
-def stamp(value,now):
+def stamp(value,now,max_age=MAX_AGE):
     if not isinstance(value,str):reject("invalid_svitlobot_timestamp")
     try:dt=datetime.fromisoformat(value.replace("Z","+00:00"))
     except ValueError:reject("invalid_svitlobot_timestamp")
-    if dt.tzinfo is None or not -300<=(now-dt).total_seconds()<MAX_AGE:reject("stale_svitlobot_publication")
+    if dt.tzinfo is None or not -300<=(now-dt).total_seconds()<max_age:reject("stale_svitlobot_publication")
     return dt.astimezone(KYIV)
 
-def index_rows(raw,region,now):
+def index_rows(raw,region,now,max_age=MAX_AGE):
     if region not in REGIONS:reject("unknown_region")
     upstream,groups=REGIONS[region]
     if not isinstance(raw,dict) or raw.get("source")!="https://svitlobot.in.ua" or raw.get("license")!="CC BY 4.0" or raw.get("timezone")!="Europe/Kyiv":
@@ -51,20 +51,20 @@ def index_rows(raw,region,now):
         if row.get("region")!=upstream:continue
         group=row.get("group")
         if group not in groups or group in result or row.get("file")!=f"{upstream}/{group}.json":reject("invalid_svitlobot_index")
-        stamp(row.get("updated_at"),now)
+        stamp(row.get("updated_at"),now,max_age)
         result[group]=row["updated_at"]
     if set(result)!=set(groups):reject("incomplete_svitlobot_index")
     return result
 
-def group_plan(raw,region,group,index_version,now):
+def group_plan(raw,region,group,index_version,now,max_age=MAX_AGE):
     upstream,groups=REGIONS[region]
     if not isinstance(raw,dict) or raw.get("region")!=upstream or raw.get("group")!=group or group not in groups:
         reject("wrong_svitlobot_group")
     if any("yasno" in str(raw.get(k,"")).casefold() or "ясно" in str(raw.get(k,"")).casefold() for k in ("source","source_name","source_url","provider")):
         reject("excluded_source")
     if raw.get("updated_at")!=index_version:reject("svitlobot_snapshot_changed")
-    updated=stamp(index_version,now)
-    published=stamp(raw.get("source_updated_at"),now)
+    updated=stamp(index_version,now,max_age)
+    published=stamp(raw.get("source_updated_at"),now,max_age)
     if published>updated+timedelta(minutes=5):reject("invalid_svitlobot_timestamp")
     week=now.date()-timedelta(days=now.weekday())
     # Monday may briefly retain Sunday's export with a published Monday row.
@@ -97,7 +97,7 @@ def group_plan(raw,region,group,index_version,now):
         out[day]={str(i+1):"s"+SLOT[v] for i,v in enumerate(cells)}
     return out,published
 
-def combine(region,plans,now):
+def combine(region,plans,now,max_age=MAX_AGE):
     from data_engine import day_key,VERSION
     upstream,groups=REGIONS[region]
     if set(plans)!=set(groups):reject("incomplete_svitlobot_groups")
@@ -110,7 +110,7 @@ def combine(region,plans,now):
             if day==today:reject("incomplete_svitlobot_today")
             continue
         publication=min(plans[g][1] for g in groups)
-        stamp(publication.isoformat(),now)
+        stamp(publication.isoformat(),now,max_age)
         dk=day_key(day);days[dk]=rows
         publications[dk]={"kind":"published","publishedAt":int(publication.timestamp())}
     current=publications[day_key(today)]["publishedAt"]
@@ -152,11 +152,11 @@ async def read_public(session,url):
     try:return json.loads(data)
     except (ValueError,RecursionError):reject("invalid_svitlobot_json")
 
-async def _snapshot(session,region,now):
+async def _snapshot(session,region,now,max_age):
     if region not in REGIONS:reject("unknown_region")
     now=now.astimezone(KYIV)
     upstream,groups=REGIONS[region]
-    versions=index_rows(await read_public(session,INDEX),region,now)
+    versions=index_rows(await read_public(session,INDEX),region,now,max_age)
     changed=any((region,g,versions[g],now.date()) not in CACHE for g in groups)
     async def one(group):
         key=(region,group,versions[group],now.date())
@@ -164,10 +164,10 @@ async def _snapshot(session,region,now):
         if hit:
             CACHE.move_to_end(key)
             # Revalidate age against now; an unchanged index is not a refresh.
-            stamp(hit[1].isoformat(),now)
+            stamp(hit[1].isoformat(),now,max_age)
             return group,deepcopy(hit)
         raw=await read_public(session,ROOT+f"{upstream}/{group}.json")
-        plan=group_plan(raw,region,group,versions[group],now)
+        plan=group_plan(raw,region,group,versions[group],now,max_age)
         CACHE[key]=deepcopy(plan)
         CACHE.move_to_end(key)
         while len(CACHE)>144:CACHE.popitem(last=False)
@@ -176,19 +176,19 @@ async def _snapshot(session,region,now):
     tasks=[asyncio.create_task(one(g)) for g in groups]
     try:
         plans=dict(await asyncio.gather(*tasks))
-        if changed and index_rows(await read_public(session,INDEX),region,now)!=versions:
+        if changed and index_rows(await read_public(session,INDEX),region,now,max_age)!=versions:
             reject("svitlobot_snapshot_changed")
-        return combine(region,plans,now)
+        return combine(region,plans,now,max_age)
     finally:
         for task in tasks:
             if not task.done():task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
 
 
-async def fetch(session,region,now):
+async def fetch(session,region,now,*,max_age=MAX_AGE):
     """Retry a concurrent publication once, never retry a denied request here."""
     from data_engine import SourceRejected
     for attempt in range(2):
-        try:return await _snapshot(session,region,now)
+        try:return await _snapshot(session,region,now,max_age)
         except SourceRejected as exc:
             if exc.code!="svitlobot_snapshot_changed" or attempt:raise

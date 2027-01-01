@@ -10,13 +10,18 @@ from adaptive_core import validate
 from kyiv13 import REGIONS
 from operator_monitor import error_code
 
-async def probe(session,region):
+async def probe(session,region,*,allow_stale=False):
     started=time.monotonic();now=datetime.now(KYIV);groups=REGIONS[region][1]
     out={"region":region}
     try:
-        data=constrain_groups(await asyncio.wait_for(fetch_mirror(session,region,now),60),region,groups)
+        data=constrain_groups(await asyncio.wait_for(fetch_mirror(session,region,now,allow_stale=allow_stale),60),region,groups)
         now=datetime.now(KYIV);reason=validate(data,region,groups,now) or candidate_error(data,None,now)
-        if reason:out.update(result="unavailable",reason=reason)
+        if data.get("stalePreview"):
+            from stale17 import preview
+            checked=preview(data,region,groups,now)
+            if checked:out.update(result="stale-preview",source=data["source"],publication=data["fact"]["update"],dataStatus=status_summary(checked,groups,now))
+            else:out.update(result="unavailable",reason="stale_preview_expired")
+        elif reason:out.update(result="unavailable",reason=reason)
         else:
             data["checkedAt"]=int(now.timestamp())
             out.update(result="usable",source=data["source"],sourceOrigin=data["sourceOrigin"],publication=data["fact"]["update"],dataStatus=status_summary(data,groups,now))

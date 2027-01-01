@@ -78,6 +78,8 @@ async def refresh(session,region,op,monitor=None):
     from collector_policy14 import official_budget
     previous=read(region)
     candidates=[]
+    stale_backup=None
+    from stale17 import can_bootstrap,preview
     import operational_events as events
     event=None
     def start(key):
@@ -152,12 +154,17 @@ async def refresh(session,region,op,monitor=None):
     def reject(data):
         return adaptive_core.validate(data,region,op.groups,now) or events.barrier(event,data) or candidate_error(data,previous,now)
     async def mirror():
+        nonlocal stale_backup
         if remaining()<3 or region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
         QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
-            data=await asyncio.wait_for(fetch_mirror(session,region,now,previous),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
+            data=await asyncio.wait_for(fetch_mirror(session,region,now,previous,allow_stale=can_bootstrap(region,previous,now,event)),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
             data=constrain_groups(data,region,op.groups)
+            if data.get("stalePreview"):
+                stale_backup=preview(data,region,op.groups,now)
+                source_result("mirror","stale_svitlobot_publication",timestamp(data))
+                return
             if data.get("sourceId")!="mirror:svitlobot":data["sourceId"]="mirror"
             data["sourceOrigin"]="third-party-mirror"
             data["attention"]=None
@@ -175,17 +182,16 @@ async def refresh(session,region,op,monitor=None):
     # public website parsing; no probing or access attempts when disabled.
     import partner16
     if partner16.config(region) and SOURCE_BREAKER.allowed(region,partner16.KEY):
-        key=partner16.KEY
         budget=official_budget(region,remaining(),20)
         if budget>=3:
-            start(key)
+            start(partner16.KEY)
             try:
                 data=await asyncio.wait_for(partner16.fetch(session,region,op.groups,now),budget)
                 reason=reject(data)
-                source_result(key,reason,timestamp(data))
+                source_result(partner16.KEY,reason,timestamp(data))
                 if not reason:candidates.append(data)
             except Exception as exc:
-                source_exception(key,exc)
+                source_exception(partner16.KEY,exc)
     for key,name,url in data_engine.sources(region):
         if any(complete(d) for d in candidates):break
         budget=official_budget(region,remaining(),25)
@@ -253,6 +259,14 @@ async def refresh(session,region,op,monitor=None):
             if event:
                 data["operationalEvent"]=event if event["kind"]!="emergency" else {**event,"kind":"superseded","supersededAt":int(timestamp(data))}
             return await publish(data,quality)
+    if stale_backup is not None and can_bootstrap(region,previous,now,event):
+        stale=preview(stale_backup,region,op.groups,now)
+        if stale is not None:
+            stale["quality"]={**quality,"state":"stale-preview","selectedSource":stale["sourceId"]}
+            stale["revision"]=revision(stale)
+            store(region,stale)
+            finish(REGION,False,"stale_svitlobot_publication",timestamp(stale))
+            return False
     if event and event.get("kind") in ("restored","uncertain") and previous is None:
         from normalize import KYIV, STAMP
         from datetime import datetime
@@ -271,19 +285,33 @@ async def collector(app):
     # Three regional refreshes at once; Kyiv has an independent reserved lane.
     from collector_policy14 import CollectorLanes
     from rollover15 import poll_delay
+    from recovery17 import next_poll,failed_snapshot
     lanes=CollectorLanes()
     async def one(region,op):
         # Distribute the initial burst and prevent identical poll phases.
         await asyncio.sleep(random.uniform(0,12))
+        failures=0
         while True:
+            before=None
             try:
                 async with lanes.gate_for(region):
+                    if region in ("kyiv","kyiv-region"):before=read(region)
                     app["monitor"].start(region,REGION)
-                    await asyncio.wait_for(refresh(app["session"],region,op,app["monitor"]),120)
+                    ok=await asyncio.wait_for(refresh(app["session"],region,op,app["monitor"]),120)
+                failures=0 if ok else min(failures+1,10)
             except Exception as exc:
+                failures=min(failures+1,10)
                 app["monitor"].finish(region,REGION,False,error_code(exc))
                 LOG.error("Collector failure: %s (%s)",region,type(exc).__name__)
-            await asyncio.sleep(poll_delay(region,now_kyiv(),max(POLL,op.poll_interval)+random.uniform(0,15)))
+                if before:
+                    try:
+                        interrupted=failed_snapshot(region,before,read(region))
+                        if interrupted is not None:store(region,interrupted)
+                    except Exception as cache_exc:
+                        LOG.warning("%s: failed to mark interrupted refresh (%s)",region,type(cache_exc).__name__)
+            jitter=random.uniform(0,15)
+            delay=next_poll(region,max(POLL,op.poll_interval)+jitter,failures,jitter)
+            await asyncio.sleep(poll_delay(region,now_kyiv(),delay))
     tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
            if data_engine.sources(r) or r in FEEDS or (o.available and not o.by_address)]
     try:

@@ -8,7 +8,7 @@ MAX_GROUPS=300
 MAX_CANDIDATES=20
 HOURS=frozenset(str(h) for h in range(1,25))
 
-def validate(data,region,groups,now):
+def validate(data,region,groups,now,*,max_age=86400):
     from data_engine import day_key, STATES
     if not isinstance(data,dict) or data.get("regionId")!=region:return "wrong_region"
     fact=data.get("fact")
@@ -35,7 +35,7 @@ def validate(data,region,groups,now):
             if not isinstance(row,dict) or row.get("kind") not in ("published","observed"):return "invalid_day_publication"
             if row["kind"]=="published":
                 stamp=row.get("publishedAt")
-                if type(stamp) is not int or not -300<=now.timestamp()-stamp<86400:return "invalid_day_publication"
+                if type(stamp) is not int or not -300<=now.timestamp()-stamp<max_age:return "invalid_day_publication"
     if not days and not confirmed_suspension(data,now):return "missing_today"
     return ""
 

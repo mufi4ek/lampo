@@ -105,7 +105,7 @@ async def fetch_legacy_mirror(session,region,now):
                 raise SourceRejected("mirror_operational_uncertain")
         return convert(region,raw,now)
 
-async def fetch_mirror(session,region,now,previous=None):
+async def fetch_mirror(session,region,now,previous=None,*,allow_stale=False):
     if region not in ("kyiv","kyiv-region"):return await fetch_legacy_mirror(session,region,now)
     from data_engine import SourceRejected,candidate_error,coverage,rank_candidates
     from adaptive_core import validate,select
@@ -128,11 +128,19 @@ async def fetch_mirror(session,region,now,previous=None):
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError) as exc:
         if isinstance(exc,SourceRejected) and exc.code in ("mirror_operational_uncertain","http_403","http_429","http_503","svitlobot_backoff"):raise
     try:
-        alternate=await kyiv13.fetch(session,region,now)
+        if allow_stale:
+            from stale17 import MAX_AGE
+            alternate=await kyiv13.fetch(session,region,now,max_age=MAX_AGE)
+        else:alternate=await kyiv13.fetch(session,region,now)
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
         if legacy is not None and rank_candidates([legacy],groups,now,previous):return legacy
         raise
     candidates=([legacy] if legacy is not None else [])+([alternate] if eligible(alternate) else [])
     ranked,quality=select(region,candidates,groups,now,previous)
     if ranked:return ranked[0]
+    if allow_stale:
+        from stale17 import can_bootstrap,preview
+        if can_bootstrap(region,previous,now):
+            stale=preview(alternate,region,groups,now)
+            if stale is not None:return stale
     raise SourceRejected("mirror_source_conflict" if quality["quarantined"] else "no_usable_mirror")
