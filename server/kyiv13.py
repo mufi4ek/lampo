@@ -67,10 +67,14 @@ def group_plan(raw,region,group,index_version,now):
     published=stamp(raw.get("source_updated_at"),now)
     if published>updated+timedelta(minutes=5):reject("invalid_svitlobot_timestamp")
     week=now.date()-timedelta(days=now.weekday())
-    if raw.get("week_start")!=week.isoformat():reject("wrong_svitlobot_week")
+    # Monday may briefly retain Sunday's export with a published Monday row.
+    # Allow that explicit eighth day only, never recycle the weekly template.
+    previous_week=now.weekday()==0 and raw.get("week_start")== (week-timedelta(days=7)).isoformat()
+    if previous_week:week-=timedelta(days=7)
+    elif raw.get("week_start")!=week.isoformat():reject("wrong_svitlobot_week")
     days=raw.get("days")
     if not isinstance(days,list) or not 1<=len(days)<=8:reject("invalid_svitlobot_days")
-    valid_dates={(week+timedelta(days=i)).isoformat() for i in range(8 if now.weekday()==6 else 7)}
+    valid_dates={(week+timedelta(days=i)).isoformat() for i in range(8 if now.weekday()==6 or previous_week else 7)}
     wanted={now.date().isoformat(),(now.date()+timedelta(days=1)).isoformat()}
     out={};seen=set()
     for row in days:

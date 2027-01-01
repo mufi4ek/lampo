@@ -105,22 +105,34 @@ async def fetch_legacy_mirror(session,region,now):
                 raise SourceRejected("mirror_operational_uncertain")
         return convert(region,raw,now)
 
-async def fetch_mirror(session,region,now):
+async def fetch_mirror(session,region,now,previous=None):
     if region not in ("kyiv","kyiv-region"):return await fetch_legacy_mirror(session,region,now)
-    from data_engine import SourceRejected
+    from data_engine import SourceRejected,candidate_error,coverage,rank_candidates
+    from adaptive_core import validate,select
     import kyiv13
-    from data_engine import candidate_error,coverage
+    groups=kyiv13.REGIONS[region][1]
+    def eligible(candidate):
+        candidate=constrain_groups(candidate,region,groups)
+        return not (validate(candidate,region,groups,now) or candidate_error(candidate,previous,now))
     legacy=None
     try:
         candidate=await asyncio.wait_for(fetch_legacy_mirror(session,region,now),8)
-        if not candidate_error(candidate,None,now):
+        if eligible(candidate):
             legacy=candidate
-            groups=kyiv13.REGIONS[region][1]
-            if coverage(candidate,groups,now)==48*len(groups):return candidate
+            # No need to fetch a second dataset if both days are complete and
+            # the legacy snapshot does not regress the known publication.
+            if (coverage(candidate,groups,now)==48*len(groups)
+                and coverage(candidate,groups,now+timedelta(days=1))==48*len(groups)
+                and rank_candidates([candidate],groups,now,previous)):
+                return candidate
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError) as exc:
         if isinstance(exc,SourceRejected) and exc.code in ("mirror_operational_uncertain","http_403","http_429","http_503","svitlobot_backoff"):raise
-    try:return await kyiv13.fetch(session,region,now)
+    try:
+        alternate=await kyiv13.fetch(session,region,now)
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
-        if legacy is not None:return legacy
+        if legacy is not None and rank_candidates([legacy],groups,now,previous):return legacy
         raise
-
+    candidates=([legacy] if legacy is not None else [])+([alternate] if eligible(alternate) else [])
+    ranked,quality=select(region,candidates,groups,now,previous)
+    if ranked:return ranked[0]
+    raise SourceRejected("mirror_source_conflict" if quality["quarantined"] else "no_usable_mirror")

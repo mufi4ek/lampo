@@ -17,7 +17,7 @@ import regional11
 from adaptive_decoder import decode, decode_all
 from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.14"
+VERSION = "0.15"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -328,10 +328,12 @@ def rank_candidates(candidates,groups,now,previous):
     dates=[day_key(now.date()),day_key(now.date()+timedelta(days=1))]
     old=(previous or {}).get("fact",{}).get("data",{})
     allowed={"GPV"+g for g in groups}
+    from rollover15 import protects_cached_day
     def preserves(data):
         if confirmed_suspension(data,now):return True
         new=data["fact"]["data"]
         for date in dates:
+            if not protects_cached_day(data.get("regionId"),previous,date,now):continue
             for group,row in old.get(date,{}).items():
                 if group not in allowed:continue
                 if any(a!="0" and b=="0" for hour,value in row.items()

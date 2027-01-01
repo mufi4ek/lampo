@@ -73,6 +73,7 @@ candidate_error = data_engine.candidate_error
 async def refresh(session,region,op,monitor=None):
     started=time.monotonic()
     now=now_kyiv()
+    started_day=now
     def remaining():return max(0,105-(time.monotonic()-started))
     from collector_policy14 import official_budget
     previous=read(region)
@@ -143,7 +144,7 @@ async def refresh(session,region,op,monitor=None):
         QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
-            data=await asyncio.wait_for(fetch_mirror(session,region,now),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
+            data=await asyncio.wait_for(fetch_mirror(session,region,now,previous),min(45 if region in ("kyiv","kyiv-region") else 25,remaining()))
             data=constrain_groups(data,region,op.groups)
             if data.get("sourceId")!="mirror:svitlobot":data["sourceId"]="mirror"
             data["sourceOrigin"]="third-party-mirror"
@@ -212,6 +213,10 @@ async def refresh(session,region,op,monitor=None):
     # Prefer complete official results; otherwise pick the best coverage without
     # replacing known current slots or tomorrow with missing/unknown values.
     now=now_kyiv()
+    from rollover15 import reconcile
+    candidates=[rolled for data in candidates if (rolled:=reconcile(data,started_day,now)) is not None]
+    # The post-midnight publication timestamp may differ; reapply the notice watermark.
+    candidates=[data for data in candidates if not events.barrier(event,data)]
     candidates,quality=adaptive_core.select(region,candidates,op.groups,now,previous)
     for data in candidates:
         if not candidate_error(data,previous,now):
@@ -237,6 +242,7 @@ async def refresh(session,region,op,monitor=None):
 async def collector(app):
     # Three regional refreshes at once; Kyiv has an independent reserved lane.
     from collector_policy14 import CollectorLanes
+    from rollover15 import poll_delay
     lanes=CollectorLanes()
     async def one(region,op):
         # Distribute the initial burst and prevent identical poll phases.
@@ -249,7 +255,7 @@ async def collector(app):
             except Exception as exc:
                 app["monitor"].finish(region,REGION,False,error_code(exc))
                 LOG.error("Collector failure: %s (%s)",region,type(exc).__name__)
-            await asyncio.sleep(max(POLL,op.poll_interval)+random.uniform(0,15))
+            await asyncio.sleep(poll_delay(region,now_kyiv(),max(POLL,op.poll_interval)+random.uniform(0,15)))
     tasks=[asyncio.create_task(one(r,o)) for r,o in OPS.items()
            if data_engine.sources(r) or r in FEEDS or (o.available and not o.by_address)]
     try:
