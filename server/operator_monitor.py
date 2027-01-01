@@ -128,6 +128,8 @@ def configuration(ops,feeds,address_type,poll):
         sources=[(key,name) for key,name,_ in direct_sources(r)]
         if r not in ("crimea","sevastopol"):
             sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type) and regional_provider(src,r))
+        from operational_events import SUPPORTED,KEY,NAME
+        if r in SUPPORTED:sources.append((KEY,NAME))
         if r in feeds:sources.append(("mirror",feeds[r][2]))
         result.append((r,op.name,enabled,max(poll,op.poll_interval),sources))
     return result

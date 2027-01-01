@@ -27,14 +27,14 @@ jobs:
           python -m unittest discover -v
       - name: Package reviewed server source
         run: |
-          tar --exclude=__pycache__ -czf lampo-data-engine-0.6.tar.gz server
-          sha256sum lampo-data-engine-0.6.tar.gz > lampo-data-engine-0.6.tar.gz.sha256
+          tar --exclude=__pycache__ -czf lampo-data-engine-0.7.tar.gz server
+          sha256sum lampo-data-engine-0.7.tar.gz > lampo-data-engine-0.7.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Lampo-Data-Engine-server
           path: |
-            lampo-data-engine-0.6.tar.gz
-            lampo-data-engine-0.6.tar.gz.sha256
+            lampo-data-engine-0.7.tar.gz
+            lampo-data-engine-0.7.tar.gz.sha256
   live-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.live_probe
     runs-on: ubuntu-24.04
@@ -49,7 +49,10 @@ jobs:
           python -m pip install aiohttp
           cd server
           python probe_data_engine.py | tee live-probe.jsonl
+          python probe_operational.py | tee operational-probe.jsonl
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Lampo-Data-Engine-live-probe
-          path: server/live-probe.jsonl
+          path: |
+            server/live-probe.jsonl
+            server/operational-probe.jsonl

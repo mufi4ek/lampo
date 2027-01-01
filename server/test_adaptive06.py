@@ -121,6 +121,9 @@ class RefreshScenarioTests(unittest.IsolatedAsyncioTestCase):
         from source_policy200 import complete_operator_day
         from feeds import constrain_groups
         saved=[]
+        # Collector event transport is tested separately; no external requests here.
+        event_fetch=patch("operational_events.fetch",new=AsyncMock(return_value=None))
+        event_fetch.start();self.addCleanup(event_fetch.stop)
         spec=data_engine.sources("kyiv-region")[0]
         fake_engine=SimpleNamespace(sources=lambda r:[spec],fetch=AsyncMock(return_value=official),regional_provider=lambda s,r:False)
         mirror_fetch=AsyncMock(return_value=mirror)

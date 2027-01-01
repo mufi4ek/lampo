@@ -77,7 +77,7 @@ def status_summary(data,groups,now):
 
 def revision(data):
     if not isinstance(data,dict):return ""
-    payload={k:data.get(k) for k in ("regionId","fact","attention","operationalNotice","sourceOrigin","lastUpdateStatus","scheduleSuspended")}
+    payload={k:data.get(k) for k in ("regionId","fact","attention","operationalNotice","operationalEvent","sourceOrigin","lastUpdateStatus","scheduleSuspended")}
     return hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
 
 def source_matrix(region,op,feeds,dtek):
@@ -86,5 +86,7 @@ def source_matrix(region,op,feeds,dtek):
     if region not in ("crimea","sevastopol"):
         for src in op.sources:
             if hasattr(src,"fetch") and regional_provider(src,region):choices.append({"kind":"operator","name":src.name})
+    from operational_events import SUPPORTED,NAME
+    if region in SUPPORTED:choices.append({"kind":"notice","name":NAME})
     if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
     return choices

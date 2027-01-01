@@ -14,7 +14,7 @@ class SourceBreaker:
     def record_result(self, region, source, reason):
         """Ordinary publication gaps should not open the transport circuit."""
         if reason in {"","incomplete_coverage","missing_today","missing_timestamp",
-                      "older_than_cache","official_emergency_active","schedule_not_published"}:
+                      "older_than_cache","official_emergency_active","schedule_not_published","before_operational_transition"}:
             self.success(region,source)
         else:
             self.failure(region,source)

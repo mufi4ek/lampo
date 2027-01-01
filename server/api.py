@@ -72,8 +72,11 @@ candidate_error = data_engine.candidate_error
 async def refresh(session,region,op,monitor=None):
     started=time.monotonic()
     now=now_kyiv()
+    def remaining():return max(0,105-(time.monotonic()-started))
     previous=read(region)
     candidates=[]
+    import operational_events as events
+    event=None
     def start(key):
         if monitor:monitor.start(region,key)
     def finish(key,ok,code="",publication=0):
@@ -87,17 +90,63 @@ async def refresh(session,region,op,monitor=None):
         code=error_code(exc)
         source_result(key,code,0)
         return code
+    async def publish(data,quality):
+        data["quality"]=quality
+        data["checkedAt"]=int(now_kyiv().timestamp())
+        data["scheduleSuspended"]=confirmed_suspension(data,now)
+        data["revision"]=revision(data)
+        store(region,data)
+        try:
+            await asyncio.to_thread(adaptive_history.record,CACHE/"schedule-history.sqlite3",region,data)
+        except Exception as exc:
+            LOG.warning("%s: revision journal unavailable (%s)",region,type(exc).__name__)
+        finish(REGION,True,publication=timestamp(data))
+        return True
+    if region in events.SUPPORTED:
+        key=events.KEY
+        # Read a shared, bounded official channel preview independently of schedule access.
+        if SOURCE_BREAKER.allowed(region,key):
+            start(key)
+            try:
+                incoming=await events.fetch(session,region,now)
+                source_result(key,"",incoming["publishedAt"] if incoming else 0)
+                if events.newer(incoming,previous):event=incoming
+            except Exception as exc:
+                source_exception(key,exc)
+        if event and event["kind"]=="emergency":
+            data=events.emergency_data(region,event,now)
+            return await publish(data,{"state":"official-notice","selectedSource":key,
+                                      "candidates":1,"valid":1,"quarantined":0})
+        # Persisted restoration/uncertainty is a watermark even after a failed poll.
+        old_event=(previous or {}).get("operationalEvent")
+        if not event and old_event and old_event.get("kind") in ("emergency","restored","uncertain"):
+            event=old_event
+        if event and event.get("kind") in ("restored","uncertain") and previous:
+            previous["operationalEvent"]=event
+            old_notice=previous.get("operationalNotice") or {}
+            if old_notice.get("publishedAt",0)<=event["publishedAt"]:
+                previous["operationalNotice"]=None
+                previous["attention"]=None
+                previous["scheduleSuspended"]=False
+                previous["lastUpdateStatus"]={"ok":False,"status":"operational_transition"}
+                if not previous.get("fact",{}).get("data"):
+                    from normalize import KYIV, STAMP
+                    from datetime import datetime
+                    previous["fact"]["update"]=datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP)
+                    previous["publicationKind"]="notice"
+    def reject(data):
+        return adaptive_core.validate(data,region,op.groups,now) or events.barrier(event,data) or candidate_error(data,previous,now)
     async def mirror():
-        if region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
+        if remaining()<3 or region not in FEEDS or not SOURCE_BREAKER.allowed(region,"mirror"):return
         QUALITY_SAMPLE[region]=time.monotonic()
         start("mirror")
         try:
-            data=await asyncio.wait_for(fetch_mirror(session,region,now),25)
+            data=await asyncio.wait_for(fetch_mirror(session,region,now),min(25,remaining()))
             data=constrain_groups(data,region,op.groups)
             data["sourceId"]="mirror"
             data["sourceOrigin"]="third-party-mirror"
             data["attention"]=None
-            reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
+            reason=reject(data)
             source_result("mirror",reason,timestamp(data))
             if not reason:candidates.append(data)
         except Exception as exc:
@@ -108,11 +157,12 @@ async def refresh(session,region,op,monitor=None):
     def complete(data):
         return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
     for key,name,url in data_engine.sources(region):
+        if remaining()<3:break
         if not SOURCE_BREAKER.allowed(region,key):continue
         start(key)
         try:
-            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),45)
-            reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
+            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),min(45,remaining()))
+            reason=reject(data)
             if not reason and not complete(data):reason="incomplete_coverage"
             source_result(key,reason,timestamp(data))
             if reason in ("","incomplete_coverage"):
@@ -123,6 +173,7 @@ async def refresh(session,region,op,monitor=None):
             LOG.info("%s: %s unavailable (%s)",region,name,error_code(exc))
     if region not in ("crimea","sevastopol") and not any(complete(d) for d in candidates):
         for i,src in enumerate(op.sources):
+            if remaining()<3:break
             if isinstance(src,AddressSource) or not data_engine.regional_provider(src,region):continue
             key="operator:"+str(i)
             if data_engine.policy_blocked_hosts(src):
@@ -130,14 +181,14 @@ async def refresh(session,region,op,monitor=None):
             if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
-                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),45)
+                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),min(45,remaining()))
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
                 data["sourceId"]=key
                 data["sourceKind"]="operator"
                 data["sourceOrigin"]="official" if getattr(src,"official",False) else "operator-feed"
-                reason=adaptive_core.validate(data,region,op.groups,now) or candidate_error(data,previous,now)
+                reason=reject(data)
                 if not reason and not complete(data):reason="incomplete_coverage"
                 source_result(key,reason,timestamp(data))
                 if reason in ("","incomplete_coverage"):
@@ -159,18 +210,18 @@ async def refresh(session,region,op,monitor=None):
     candidates,quality=adaptive_core.select(region,candidates,op.groups,now,previous)
     for data in candidates:
         if not candidate_error(data,previous,now):
-            data["quality"]=quality
-            data["checkedAt"]=int(now_kyiv().timestamp())
-            data["scheduleSuspended"]=confirmed_suspension(data,now)
-            data["revision"]=revision(data)
-            store(region,data)
-            try:
-                await asyncio.to_thread(adaptive_history.record,CACHE/"schedule-history.sqlite3",region,data)
-            except Exception as exc:
-                LOG.warning("%s: revision journal unavailable (%s)",region,type(exc).__name__)
-            finish(REGION,True,publication=timestamp(data))
-            return True
-    if previous and (previous.get("lastUpdateStatus",{}).get("ok",True) or previous.get("quality")!=quality):
+            if not event and ((previous or {}).get("operationalEvent") or {}).get("kind")=="superseded":
+                data["operationalEvent"]=previous["operationalEvent"]
+            if event:
+                data["operationalEvent"]=event if event["kind"]!="emergency" else {**event,"kind":"superseded","supersededAt":int(timestamp(data))}
+            return await publish(data,quality)
+    if event and event.get("kind") in ("restored","uncertain") and previous is None:
+        from normalize import KYIV, STAMP
+        from datetime import datetime
+        previous={"regionId":region,"source":events.NAME,"sourceKind":"operator","sourceOrigin":"official",
+                  "sourceId":events.KEY,"publicationKind":"notice","fact":{"update":datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP),"data":{}},
+                  "operationalEvent":event,"attention":None,"operationalNotice":None,"scheduleSuspended":False}
+    if previous and (event or previous.get("lastUpdateStatus",{}).get("ok",True) or previous.get("quality")!=quality):
         previous["quality"]=quality
         previous["lastUpdateStatus"]={"ok":False,"status":"error"}
         previous["revision"]=revision(previous)
