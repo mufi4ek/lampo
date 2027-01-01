@@ -54,11 +54,44 @@ export function scheduleMessage(data,state,hasSlots){
  if(state==="current"&&!hasSlots)return "Графік для цієї підчерги ще не опубліковано";
  return ({current:"Графік перевірено",stale:"Збережений / неперевірений графік",missing:"Графік недоступний"})[state]||"Немає даних";
 }
+// Server event watermark, separate from schedule publication and source coverage.
+function eventOf(data,now){
+ const e=data?.operationalEvent;
+ if(!e||typeof e!=="object"||Array.isArray(e)||e.region!==data.regionId||e.sourceId!=="notice:dtek")return null;
+ const ms=v=>Number.isSafeInteger(v)&&v>0&&Number.isSafeInteger(v*1000)&&v*1000<=now+300000?v*1000:0;
+ const stamp=ms(e.publishedAt),post=e.postId;
+ if(!stamp||!Number.isSafeInteger(post)||post<1||post>999999999999||e.url!=="https://t.me/dtek_ua/"+post)return null;
+ let superseded=0;
+ if(e.kind==="emergency"){
+  const n=data.operationalNotice;
+  if(e.scope!=="region"||data.sourceOrigin!=="official"||n?.kind!=="emergency"||n?.scope!=="region"||ms(n.publishedAt)!==stamp)return null;
+ }else if(e.kind==="restored"){if(e.scope!=="region")return null;}
+ else if(e.kind==="uncertain"){if(e.scope!=="unknown")return null;}
+ else if(e.kind==="superseded"){
+  superseded=ms(e.supersededAt);if(e.scope!=="region"||superseded<=stamp||publication(data)<superseded)return null;
+ }else return null;
+ return {stamp,post,kind:e.kind,superseded};
+}
+export function validEvent(data,now=Date.now()){return data?.operationalEvent==null||eventOf(data,now)!==null;}
+export function preferSnapshot(next,old,now=Date.now()){
+ const stamp=publication(next),prior=publication(old);
+ if(!stamp||stamp>now+300000||!validEvent(next,now)||old?.regionId&&old.regionId!==next.regionId)return false;
+ const a=eventOf(next,now),b=eventOf(old,now);
+ if(a&&!b)return true;
+ if(!a&&b)return false;
+ if(a&&b){
+  if(a.stamp!==b.stamp)return a.stamp>b.stamp;
+  if(a.post!==b.post)return a.post>b.post;
+  if(a.kind!==b.kind)return b.kind==="emergency"&&a.kind==="superseded"&&a.superseded>b.superseded;
+  if(a.superseded!==b.superseded)return a.superseded>b.superseded;
+ }
+ return stamp>=prior;
+}
 export function acceptResponse(status,data,headers,region,old,now=Date.now()){
  const etag=headers.get("ETag")||"", rawChecked=headers.get("X-Lampo-Checked-At");
  if(status===304){if(!old?.etag||etag!==old.etag||!usable(old.data,region))throw Error("Unmatched 304");data=old.data;}
  else if(status!==200)throw Error("HTTP "+status);
- if(!usable(data,region)||publication(data)>now+300000||publication(data)<publication(old?.data))throw Error("Invalid or older schedule");
+ if(!usable(data,region)||!preferSnapshot(data,old?.data,now))throw Error("Invalid or older schedule");
  const parsed=rawChecked&&/^\d+$/.test(rawChecked)?Number(rawChecked)*1000:0;
  const checked=Number.isFinite(parsed)&&parsed>0&&parsed<=now+300000?parsed:0;
  return {data,etag,checked};

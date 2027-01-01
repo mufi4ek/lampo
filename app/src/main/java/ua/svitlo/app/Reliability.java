@@ -91,8 +91,8 @@ final class Reliability {
    JSONObject d=old;
    if(status==200){try(InputStream raw=h.getInputStream();InputStream in="gzip".equalsIgnoreCase(h.getContentEncoding())?new GZIPInputStream(raw):raw){d=new JSONObject(new String(ResponseLimits.read(in,MAX,20000,android.os.SystemClock::elapsedRealtime),StandardCharsets.UTF_8));}}
    if(!ScheduleData.usable(d,region)||Alerts.publication(d)<=0||Alerts.publication(d)>System.currentTimeMillis()+300000)throw new JSONException("Invalid schedule");
-   if(Alerts.publication(old)>Alerts.publication(d))throw new JSONException("Older schedule");
    long checked=RefreshPolicy132.checkedAt(h.getHeaderField("X-Lampo-Checked-At"),status,cached.checked,System.currentTimeMillis(),Alerts.valid(d,region));
+   if(!OperationalOrder208.prefer(d,checked,old,0,System.currentTimeMillis()))throw new JSONException("Older or invalid operational snapshot");
    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
    return new Result(d,checked,tag==null||tag.isEmpty()?status==304?etag:"":tag);
   }finally{h.disconnect();}

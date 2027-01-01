@@ -139,13 +139,13 @@ final class Alerts {
  static synchronized void accept(Context c,String region,JSONObject d){accept(c,region,d,System.currentTimeMillis(),"");}
  static synchronized void accept(Context c,String region,JSONObject d,long verified,String etag){
   if(d==null||!ScheduleData.usable(d,region)||publication(d)<=0||publication(d)>System.currentTimeMillis()+300000)return;
-  AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);JSONObject old=cached.data;SharedPreferences p=cache(c);if(!RefreshPolicy132.prefer(publication(d),verified,publication(old),cached.checked))return;
+  AddressSchedules.Snapshot cached=AddressSchedules.background(c,region);JSONObject old=cached.data;SharedPreferences p=cache(c);if(!OperationalOrder208.prefer(d,verified,old,cached.checked,System.currentTimeMillis()))return;
   if(verified==cached.checked&&!etag.isEmpty()&&etag.equals(cached.etag)&&publication(d)==publication(old))return;
   p.edit().putString("data_"+region,d.toString()).putLong("checked_"+region,verified).putString("etag_"+region,etag).apply();
   String fresh=Reliability.freshness(d,region,verified,System.currentTimeMillis());
   if(!"current".equals(fresh)&&!"suspended".equals(fresh)){status(c);ScheduleWidget.refresh(c);return;}
   AddressSchedules.Snapshot best=AddressSchedules.read(c,region);
-  if(publication(best.data)>publication(d)||publication(best.data)==publication(d)&&best.checked>verified){scan(c);return;}
+  if(!OperationalOrder208.prefer(d,verified,best.data,best.checked,System.currentTimeMillis())){scan(c);return;}
   if("current".equals(fresh))HistoryStore.record(c,region,d,verified);
   for(JSONObject place:active(c)){
    if(!region.equals(place.optString("region")))continue;String group=place.optString("group"),id=key(place);

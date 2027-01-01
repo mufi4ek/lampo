@@ -21,3 +21,33 @@ test("a mirror message and missing data never imply emergency",()=>{
  assert.equal(freshness(mirror,"kyiv-region",now,now),"current");
  assert.equal(freshness({...mirror,fact:{...mirror.fact,data:{}},dataStatus:{mode:"unknown",freshness:"current"}},"kyiv-region",now,now),"stale");
 });
+
+function event(kind,post,stamp){
+ const e={...data,sourceOrigin:"official",publicationKind:"notice",fact:{update:"17.12.2026 10:00",data:{}},operationalEvent:{kind,scope:kind==="uncertain"?"unknown":"region",region:"kyiv-region",sourceId:"notice:dtek",postId:post,publishedAt:stamp/1000,url:"https://t.me/dtek_ua/"+post}};
+ if(kind==="emergency")e.operationalNotice={kind:"emergency",scope:"region",publishedAt:stamp/1000};
+ return e;
+}
+const checkHeaders=new Headers({"ETag":'"e"',"X-Lampo-Checked-At":String(now/1000)});
+const accept=(next,old)=>acceptResponse(200,next,checkHeaders,"kyiv-region",old?{data:old}:null,now).data;
+test("event takes precedence and cannot disappear",()=>{
+ const e=event("emergency",501,now-7200000);
+ assert.equal(accept(e,data),e);assert.throws(()=>accept(data,e));
+});
+test("restoration defeats replay and rejects wrong region",()=>{
+ const e=event("emergency",501,now-7200000),r=event("restored",502,now-1800000);
+ assert.equal(accept(r,e),r);assert.throws(()=>accept(e,r));
+ assert.throws(()=>accept({...r,operationalEvent:{...r.operationalEvent,region:"kyiv"}},e));
+});
+test("wrong provenance or future event cannot override plan",()=>{
+ const e=event("emergency",501,now-7200000);
+ assert.throws(()=>accept({...e,sourceOrigin:"third-party-mirror"},data));
+ assert.throws(()=>accept(event("emergency",501,now+360000),data));
+});
+test("superseded operational watermark cannot regress",()=>{
+ const e=event("emergency",501,now-7200000),s={...data,operationalEvent:{...e.operationalEvent,kind:"superseded",supersededAt:now/1000-3600}};
+ assert.equal(accept(s,e),s);assert.throws(()=>accept(e,s));
+});
+test("same event still orders real schedule timestamps",()=>{
+ const a=event("restored",502,now-7200000),b={...data,operationalEvent:a.operationalEvent};
+ assert.equal(accept(b,a),b);assert.throws(()=>accept(a,b));
+});

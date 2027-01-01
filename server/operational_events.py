@@ -110,13 +110,15 @@ def parse(page,now):
 _CACHE=weakref.WeakKeyDictionary()
 async def fetch(session,region,now):
     if region not in SUPPORTED:return None
-    from data_engine import approved_read
+    from data_engine import approved_read,SourceRejected
     loop=asyncio.get_running_loop()
     state=_CACHE.setdefault(loop,{"gate":asyncio.Lock(),"until":0,"events":{},"error":None})
     async with state["gate"]:
         if time.monotonic()>=state["until"]:
             try:
-                state["events"]=parse(await asyncio.wait_for(approved_read(session,URL),12),now)
+                page=await asyncio.wait_for(approved_read(session,URL),12)
+                try:state["events"]=parse(page,now)
+                except (ValueError,RecursionError):raise SourceRejected("notice_layout_changed") from None
                 state["error"]=None
                 state["until"]=time.monotonic()+180
             except Exception as exc:

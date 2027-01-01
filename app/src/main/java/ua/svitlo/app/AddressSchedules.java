@@ -18,7 +18,7 @@ final class AddressSchedules {
   Object raw=values.get("data_"+region),time=values.get(checkedKey+region),tag=values.get("etag_"+region);
   try{
    JSONObject data=new JSONObject(raw instanceof String?(String)raw:"{}");
-   if(!ScheduleData.usable(data,region)||Alerts.publication(data)<=0||Alerts.publication(data)>System.currentTimeMillis()+300000)return new Snapshot(new JSONObject(),0,"");
+   if(!ScheduleData.usable(data,region)||!OperationalOrder208.validMetadata(data,System.currentTimeMillis())||Alerts.publication(data)<=0||Alerts.publication(data)>System.currentTimeMillis()+300000)return new Snapshot(new JSONObject(),0,"");
    long checked=time instanceof Long?(Long)time:0;
    if(checked<0||checked>System.currentTimeMillis()+300000)checked=0;
    return new Snapshot(data,checked,conditional&&tag instanceof String?(String)tag:"");
@@ -27,7 +27,7 @@ final class AddressSchedules {
  static Snapshot background(Context c,String region){return snapshot(Alerts.cache(c),region,"checked_",true);}
  static Snapshot read(Context c,String region){
   Snapshot local=snapshot(Alerts.settings(c),region,"fetched_",false),bg=background(c,region);
-  return RefreshPolicy132.prefer(Alerts.publication(bg.data),bg.checked,Alerts.publication(local.data),local.checked)?bg:local;
+  return OperationalOrder208.prefer(bg.data,bg.checked,local.data,local.checked,System.currentTimeMillis())?bg:local;
  }
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final Map<String,Long> attempts=new HashMap<>();private volatile boolean running=false;
@@ -39,7 +39,7 @@ final class AddressSchedules {
   for(String r:regions){long last=attempts.getOrDefault(r,0L);if(RefreshPolicy132.due(last,now,manual?15000:Reliability.poll(c))){pending.add(r);attempts.put(r,now);}}
   if(pending.isEmpty())return;running=true;Context app=c.getApplicationContext();
   try{worker.execute(()->{try{for(String r:pending){if(Thread.currentThread().isInterrupted())break;
-   try{Reliability.Result result=Reliability.fetch(app,r);if((RegionCatalog.regionIndex(r)>=4||"dtek-mirror".equals(result.data.optString("sourceKind")))&&Alerts.publication(result.data)>=Alerts.publication(read(app,r).data))Alerts.accept(app,r,result.data,result.checked,result.etag);}
+   try{Reliability.Result result=Reliability.fetch(app,r);Snapshot best=read(app,r);if((RegionCatalog.regionIndex(r)>=4||"dtek-mirror".equals(result.data.optString("sourceKind")))&&OperationalOrder208.prefer(result.data,result.checked,best.data,best.checked,System.currentTimeMillis()))Alerts.accept(app,r,result.data,result.checked,result.etag);}
    catch(Exception ignored){}
   }}finally{running=false;if(!worker.isShutdown())done.run();}});}catch(RejectedExecutionException e){running=false;}
  }

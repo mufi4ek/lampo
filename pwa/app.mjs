@@ -1,10 +1,10 @@
-import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable,suspended,scheduleMessage} from "./core.mjs";
+import {GROUP,REGION,names,kyiv,nextDay,slots,publication,freshness,acceptResponse,clock,intervals,usable,suspended,scheduleMessage,validEvent} from "./core.mjs";
 const $=id=>document.getElementById(id), key="lampo-pwa-v1";
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
 let places=read(key+":places",[]);places=Array.isArray(places)?places.filter(p=>p&&typeof p.region==="string"&&REGION.test(p.region)&&typeof p.group==="string"&&GROUP.test(p.group)&&typeof p.label==="string").slice(0,20):[];
 let index=0,catalog=[],busy=false,problem="",cached=new Map(),failed=new Set();
-const disk=read(key+":schedules",{});if(disk&&typeof disk==="object")for(const [r,v] of Object.entries(disk).slice(0,8))if(REGION.test(r)&&usable(v?.data,r))cached.set(r,v);
+const disk=read(key+":schedules",{});if(disk&&typeof disk==="object")for(const [r,v] of Object.entries(disk).slice(0,8))if(REGION.test(r)&&usable(v?.data,r)&&validEvent(v.data))cached.set(r,v);
 function persist(){if(!save(key+":places",places))problem="Не вдалося зберегти адреси у браузері.";}
 function cache(r,value){cached.delete(r);cached.set(r,value);while(cached.size>8)cached.delete(cached.keys().next().value);save(key+":schedules",Object.fromEntries(cached));}
 function node(tag,text,cls){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
