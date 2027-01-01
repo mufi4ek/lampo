@@ -30,7 +30,7 @@ def validate(data,region,groups,now):
                     return "invalid_state"
     publications=data.get("dayPublications")
     if publications is not None:
-        if not isinstance(publications,dict) or set(publications)-set(days):return "invalid_day_publication"
+        if not isinstance(publications,dict) or set(publications)!=set(days):return "invalid_day_publication"
         for key,row in publications.items():
             if not isinstance(row,dict) or row.get("kind") not in ("published","observed"):return "invalid_day_publication"
             if row["kind"]=="published":

@@ -2,6 +2,10 @@
 import asyncio
 import aiohttp
 import csv
+from collections import OrderedDict
+from copy import deepcopy
+from hashlib import sha256
+from threading import Lock
 import io
 import json
 import re
@@ -18,6 +22,9 @@ NAME="Сумиобленерго · Lampo"
 SIZES={(1324,1862):4,(1596,1862):5}
 COLORS={(241,241,241),(255,249,205)}
 MAX_BYTES=2*1024*1024
+DECODE_CACHE=OrderedDict()
+CACHE_LOCK=Lock()
+CACHE_LIMIT=8
 
 def reject(code):
     from data_engine import SourceRejected
@@ -41,13 +48,18 @@ class Flight(HTMLParser):
 
 class Article(HTMLParser):
     def __init__(self):
-        super().__init__(convert_charrefs=True);self.images=[];self.text=[];self.bad=False
+        super().__init__(convert_charrefs=True);self.images=[];self.text=[];self.bad=False;self.hidden=0
     def handle_starttag(self,tag,attrs):
+        if tag in ("script","style","template"):self.hidden+=1
+        if self.hidden:return
         if tag=="img":
             values=[v for k,v in attrs if k=="src"]
             if len(values)!=1 or not isinstance(values[0],str) or not IMAGE.fullmatch(values[0]):self.bad=True
             else:self.images.append(values[0])
-    def handle_data(self,data):self.text.append(data)
+    def handle_endtag(self,tag):
+        if tag in ("script","style","template"):self.hidden=max(0,self.hidden-1)
+    def handle_data(self,data):
+        if not self.hidden:self.text.append(data)
 
 def publications(page,now):
     """Latest same-day GPV post by creation time; views do not refresh publication."""
@@ -79,6 +91,7 @@ def publications(page,now):
         except (KeyError,TypeError,ValueError,AttributeError):reject("invalid_sumy_news")
         if not -300<=(now-stamp).total_seconds()<86400:continue
         old=selected.get(day)
+        if old and (stamp,ident)==(old[0],old[1]) and row!=old[2]:reject("invalid_sumy_news")
         if old is None or (stamp,ident)>(old[0],old[1]):selected[day]=(stamp,ident,row,recognized)
     out={}
     for day,(stamp,ident,row,recognized) in selected.items():
@@ -204,6 +217,24 @@ def decode_rows(words,day,groups):
 def decode_image(raw,day,groups):
     return decode_rows(recognize(segments(raw)),day,groups)
 
+def cached_decode(raw,day,groups):
+    """Reuse verified OCR only for identical freshly fetched bytes and date.
+    Raw images are not retained; failed decodes are not cached.
+    """
+    if not isinstance(raw,bytes) or len(raw)>MAX_BYTES:reject("invalid_sumy_image")
+    key=(sha256(raw).digest(),day,tuple(sorted(groups)))
+    with CACHE_LOCK:
+        hit=DECODE_CACHE.get(key)
+        if hit is not None:
+            DECODE_CACHE.move_to_end(key)
+            return deepcopy(hit)
+    result=decode_image(raw,day,key[2])
+    with CACHE_LOCK:
+        DECODE_CACHE[key]=deepcopy(result)
+        DECODE_CACHE.move_to_end(key)
+        while len(DECODE_CACHE)>CACHE_LIMIT:DECODE_CACHE.popitem(last=False)
+    return result
+
 async def fetch(session,groups,now):
     from data_engine import approved_read,dated_envelope,day_key
     now=now.astimezone(KYIV)
@@ -213,7 +244,7 @@ async def fetch(session,groups,now):
         try:
             if not IMAGE.fullmatch(url):reject("unknown_source")
             raw=await approved_read(session,url,binary=True)
-            rows=await asyncio.to_thread(decode_image,raw,day,groups)
+            rows=await asyncio.to_thread(cached_decode,raw,day,groups)
         except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
             if day==now.date():raise
             continue

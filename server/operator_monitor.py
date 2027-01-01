@@ -21,7 +21,9 @@ SCHEMA_ERRORS=frozenset({
     "invalid_hour","invalid_json","invalid_queue_registry","invalid_time_registry","invalid_mykolaiv_payload",
     "invalid_lviv_payload","invalid_schedule_element","invalid_group_length","unknown_time_slot",
     "duplicate_schedule_element","duplicate_schedule_day","duplicate_group","wrong_menu_item",
-    "wrong_schedule_id","invalid_interval","invalid_zoe_payload","invalid_rivne_payload","invalid_poltava_payload","notice_layout_changed","unknown_group","wrong_region"
+    "wrong_schedule_id","invalid_interval","invalid_zoe_payload","invalid_rivne_payload","invalid_poltava_payload","notice_layout_changed","unknown_group","wrong_region","invalid_day_publication","invalid_sumy_news","invalid_sumy_article",
+    "invalid_sumy_image","image_layout_changed","image_ocr_invalid","image_group_mismatch",
+    "image_duration_mismatch","image_empty_group_unverified","invalid_image_content_type"
 })
 HEADERS={"Cache-Control":"private, no-store","Pragma":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}
 

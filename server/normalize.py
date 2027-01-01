@@ -94,8 +94,8 @@ def day_publication(data,key):
     """Return (epoch, kind), with legacy shared timestamps as compatibility fallback."""
     if not data or key not in data.get("fact",{}).get("data",{}):return 0,"missing"
     meta=data.get("dayPublications")
-    if isinstance(meta,dict) and key in meta:
-        row=meta[key]
+    if isinstance(meta,dict):
+        row=meta.get(key)
         if not isinstance(row,dict):return 0,"unknown"
         if row.get("kind")=="published":
             stamp=row.get("publishedAt")

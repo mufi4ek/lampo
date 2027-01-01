@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timedelta, time
-from normalize import timestamp, KYIV
+from normalize import timestamp, day_publication, KYIV
 
 MAX_PUBLICATION_AGE = 86400
 MAX_CHECK_AGE = 1800
@@ -45,6 +45,18 @@ def checked_at(data):
     try:return max(0,int(data.get("checkedAt",0)))
     except (AttributeError,TypeError,ValueError):return 0
 
+def published_for_day(data,key):
+    """A legacy shared timestamp is valid only in the absence of day metadata.
+    For undated observations, the observed day must be the requested day.
+    """
+    stamp,kind=day_publication(data,key)
+    if kind=="published":return stamp
+    if kind!="observed" or data.get("publicationKind")!="observed":return 0
+    observed=timestamp(data)
+    if not observed:return 0
+    day=data.get("observedDay") or str(int(datetime.combine(datetime.fromtimestamp(observed,KYIV).date(),time(),KYIV).timestamp()))
+    return observed if day==key else 0
+
 def status_summary(data,groups,now):
     """Independent axes. 'scheduled' describes a usable plan, never physical power."""
     now=now.astimezone(KYIV)
@@ -63,16 +75,22 @@ def status_summary(data,groups,now):
     tomorrow_count,tomorrow_halves=count(tomorrow)
     available=lambda n: "complete" if total and n==2*total else "partial" if n else "unavailable"
     stamp=now.timestamp()
-    published=timestamp(data)
-    fresh=bool(data.get("lastUpdateStatus",{}).get("ok") and published and
-               -300<=stamp-published<MAX_PUBLICATION_AGE and
-               -300<=stamp-checked_at(data)<MAX_CHECK_AGE)
-    emergency=fresh and confirmed_suspension(data,now)
+    checked=bool(data.get("lastUpdateStatus",{}).get("ok") and
+                 -300<=stamp-checked_at(data)<MAX_CHECK_AGE)
+    def freshness(key,halves):
+        published=published_for_day(data,key)
+        if not halves:return "unavailable"
+        return "current" if checked and published and -300<=stamp-published<MAX_PUBLICATION_AGE else "stale"
+    today_fresh=freshness(day,today_halves)
+    tomorrow_fresh=freshness(tomorrow,tomorrow_halves)
+    emergency=checked and confirmed_suspension(data,now)
+    fresh=emergency or today_fresh=="current"
     # Preserve uncertainty for a stale emergency; do not infer normal operation.
     prior_emergency=data.get("sourceOrigin")=="official" and suspension(data)
     return {"mode":"emergency" if emergency else "scheduled" if fresh and today_halves and not prior_emergency else "unknown",
             "freshness":"current" if fresh else "stale" if data else "unavailable",
             "today":available(today_halves),"tomorrow":available(tomorrow_halves),
+            "todayFreshness":today_fresh,"tomorrowFreshness":tomorrow_fresh,
             "knownHoursToday":today_count,"knownHoursTomorrow":tomorrow_count,"expectedHoursPerDay":total, "knownHalfHoursToday":today_halves,"knownHalfHoursTomorrow":tomorrow_halves,"expectedHalfHoursPerDay":2*total}
 
 def revision(data):

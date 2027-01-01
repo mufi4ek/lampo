@@ -45,8 +45,11 @@ async def probe(region,session):
 async def main(regions):
     timeout=aiohttp.ClientTimeout(total=20,connect=8,sock_read=12)
     async with aiohttp.ClientSession(timeout=timeout,trust_env=True) as session:
-        for region in regions:
-            print(json.dumps(await probe(region,session),ensure_ascii=False),flush=True)
+        gate=asyncio.Semaphore(3)
+        async def bounded(region):
+            async with gate:return await probe(region,session)
+        for task in asyncio.as_completed([bounded(region) for region in regions]):
+            print(json.dumps(await task,ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
     from source_registry import REGISTRY
