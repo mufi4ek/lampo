@@ -116,7 +116,19 @@ async def refresh(session,region,op,monitor=None):
                 if events.newer(incoming,previous):event=incoming
             except Exception as exc:
                 source_exception(key,exc)
+        import koda16
+        if koda16.enabled(region) and SOURCE_BREAKER.allowed(region,koda16.KEY):
+            key=koda16.KEY
+            start(key)
+            try:
+                incoming=await koda16.fetch(session,now)
+                source_result(key,"",incoming["publishedAt"] if incoming else 0)
+                if events.newer(incoming,previous) and events.newer(incoming,{"operationalEvent":event}):
+                    event=incoming
+            except Exception as exc:
+                source_exception(key,exc)
         if event and event["kind"]=="emergency":
+            key=event["sourceId"]
             data=events.emergency_data(region,event,now)
             return await publish(data,{"state":"official-notice","selectedSource":key,
                                       "candidates":1,"valid":1,"quarantined":0})
@@ -159,7 +171,23 @@ async def refresh(session,region,op,monitor=None):
     # Mirrors provide fallback coverage, with a low-frequency cross-check when official data is complete.
     def complete(data):
         return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
+    # Explicit operator-approved data exchange, when configured, precedes
+    # public website parsing; no probing or access attempts when disabled.
+    import partner16
+    if partner16.config(region) and SOURCE_BREAKER.allowed(region,partner16.KEY):
+        key=partner16.KEY
+        budget=official_budget(region,remaining(),20)
+        if budget>=3:
+            start(key)
+            try:
+                data=await asyncio.wait_for(partner16.fetch(session,region,op.groups,now),budget)
+                reason=reject(data)
+                source_result(key,reason,timestamp(data))
+                if not reason:candidates.append(data)
+            except Exception as exc:
+                source_exception(key,exc)
     for key,name,url in data_engine.sources(region):
+        if any(complete(d) for d in candidates):break
         budget=official_budget(region,remaining(),25)
         if budget<3:break
         if not SOURCE_BREAKER.allowed(region,key):continue
@@ -228,8 +256,8 @@ async def refresh(session,region,op,monitor=None):
     if event and event.get("kind") in ("restored","uncertain") and previous is None:
         from normalize import KYIV, STAMP
         from datetime import datetime
-        previous={"regionId":region,"source":events.NAME,"sourceKind":"operator","sourceOrigin":"official",
-                  "sourceId":events.KEY,"publicationKind":"notice","fact":{"update":datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP),"data":{}},
+        previous={"regionId":region,"source":events.event_name(event),"sourceKind":"operator","sourceOrigin":"official",
+                  "sourceId":event["sourceId"],"publicationKind":"notice","fact":{"update":datetime.fromtimestamp(event["publishedAt"],KYIV).strftime(STAMP),"data":{}},
                   "operationalEvent":event,"attention":None,"operationalNotice":None,"scheduleSuspended":False}
     if previous and (event or previous.get("lastUpdateStatus",{}).get("ok",True) or previous.get("quality")!=quality):
         previous["quality"]=quality

@@ -17,7 +17,7 @@ import regional11
 from adaptive_decoder import decode, decode_all
 from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.15"
+VERSION = "0.16"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024

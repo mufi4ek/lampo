@@ -101,11 +101,15 @@ def revision(data):
 def source_matrix(region,op,feeds,dtek):
     from data_engine import sources, regional_provider
     choices=[{"kind":"operator","name":name} for _,name,_ in sources(region)]
+    import partner16
+    if partner16.config(region):choices.insert(0,{"kind":"operator","name":partner16.NAME})
     if region not in ("crimea","sevastopol"):
         for src in op.sources:
             if hasattr(src,"fetch") and regional_provider(src,region):choices.append({"kind":"operator","name":src.name})
     from operational_events import SUPPORTED,NAME
     if region in SUPPORTED:choices.append({"kind":"notice","name":NAME})
+    import koda16
+    if koda16.enabled(region):choices.append({"kind":"notice","name":koda16.NAME})
     if region in feeds:choices.append({"kind":"mirror","name":feeds[region][2]})
     if region in ("kyiv","kyiv-region"):
         from kyiv13 import NAME

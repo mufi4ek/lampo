@@ -145,10 +145,14 @@ def configuration(ops,feeds,address_type,poll):
         from data_engine import sources as direct_sources, regional_provider
         enabled=bool(direct_sources(r)) or r in feeds or (op.available and not op.by_address)
         sources=[(key,name) for key,name,_ in direct_sources(r)]
+        import partner16
+        if partner16.config(r):sources.insert(0,(partner16.KEY,partner16.NAME))
         if r not in ("crimea","sevastopol"):
             sources.extend(("operator:"+str(i),src.name) for i,src in enumerate(op.sources) if not isinstance(src,address_type) and regional_provider(src,r))
         from operational_events import SUPPORTED,KEY,NAME
         if r in SUPPORTED:sources.append((KEY,NAME))
+        import koda16
+        if koda16.enabled(r):sources.append((koda16.KEY,koda16.NAME))
         if r in feeds:sources.append(("mirror",feeds[r][2]))
         result.append((r,op.name,enabled,max(poll,op.poll_interval),sources))
     return result

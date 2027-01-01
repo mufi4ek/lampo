@@ -56,4 +56,11 @@ public class OperationalOrder208Test {
   b.getJSONObject("fact").put("update","30.12.2026 11:55");
   assertTrue(prefer(b,a));assertFalse(prefer(a,b));
  }
+ @Test public void oblastRssProvenanceAndCrossSourceTie()throws Exception{
+  JSONObject a=event("emergency",501,NOW-3600000),b=event("restored",123,NOW-3600000);
+  b.getJSONObject("operationalEvent").put("sourceId","notice:koda").put("url","https://koda.gov.ua/?p=123");
+  assertTrue(prefer(b,plan()));assertFalse(prefer(b,a));assertTrue(prefer(a,b));
+  b.getJSONObject("operationalEvent").put("url","https://evil.example/?p=123");
+  assertFalse(prefer(b,plan()));
+ }
 }

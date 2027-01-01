@@ -57,10 +57,13 @@ export function scheduleMessage(data,state,hasSlots){
 // Server event watermark, separate from schedule publication and source coverage.
 function eventOf(data,now){
  const e=data?.operationalEvent;
- if(!e||typeof e!=="object"||Array.isArray(e)||e.region!==data.regionId||e.sourceId!=="notice:dtek")return null;
+ if(!e||typeof e!=="object"||Array.isArray(e)||e.region!==data.regionId)return null;
  const ms=v=>Number.isSafeInteger(v)&&v>0&&Number.isSafeInteger(v*1000)&&v*1000<=now+300000?v*1000:0;
  const stamp=ms(e.publishedAt),post=e.postId;
- if(!stamp||!Number.isSafeInteger(post)||post<1||post>999999999999||e.url!=="https://t.me/dtek_ua/"+post)return null;
+ if(!stamp||!Number.isSafeInteger(post)||post<1||post>999999999999)return null;
+ const source=e.sourceId;
+ if(!(source==="notice:dtek"&&e.url==="https://t.me/dtek_ua/"+post ||
+      source==="notice:koda"&&e.region==="kyiv-region"&&e.url==="https://koda.gov.ua/?p="+post))return null;
  let superseded=0;
  if(e.kind==="emergency"){
   const n=data.operationalNotice;
@@ -70,7 +73,7 @@ function eventOf(data,now){
  else if(e.kind==="superseded"){
   superseded=ms(e.supersededAt);if(e.scope!=="region"||superseded<=stamp||publication(data)<superseded)return null;
  }else return null;
- return {stamp,post,kind:e.kind,superseded};
+ return {stamp,post,source,kind:e.kind,superseded};
 }
 export function validEvent(data,now=Date.now()){return data?.operationalEvent==null||eventOf(data,now)!==null;}
 export function preferSnapshot(next,old,now=Date.now()){
@@ -81,6 +84,10 @@ export function preferSnapshot(next,old,now=Date.now()){
  if(!a&&b)return false;
  if(a&&b){
   if(a.stamp!==b.stamp)return a.stamp>b.stamp;
+  if(a.source!==b.source){
+   const weight=e=>({restored:1,uncertain:2,emergency:3,superseded:4}[e.kind]||0)*2+(e.source==="notice:dtek"?1:0);
+   return weight(a)>weight(b);
+  }
   if(a.post!==b.post)return a.post>b.post;
   if(a.kind!==b.kind)return b.kind==="emergency"&&a.kind==="superseded"&&a.superseded>b.superseded;
   if(a.superseded!==b.superseded)return a.superseded>b.superseded;

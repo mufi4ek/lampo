@@ -134,7 +134,22 @@ def newer(event,previous):
     old=(previous or {}).get("operationalEvent") or {}
     notice=(previous or {}).get("operationalNotice") or {}
     if old.get("kind")=="superseded" and event["publishedAt"]<=old.get("supersededAt",0):return False
-    return (event["publishedAt"],event["postId"]) >= (max(old.get("publishedAt",0),notice.get("publishedAt",0)),old.get("postId",0))
+    if event["publishedAt"]<max(old.get("publishedAt",0),notice.get("publishedAt",0)):return False
+    if event["publishedAt"]==old.get("publishedAt") and event.get("sourceId")!=old.get("sourceId"):
+        # Different publishers have incomparable post numbers. At the exact
+        # same second conservatively prefer emergency, then uncertainty.
+        return event_tie(event)>event_tie(old)
+    return (event["publishedAt"],event["postId"]) >= (old.get("publishedAt",0),old.get("postId",0))
+
+def event_tie(event):
+    return ({"restored":1,"uncertain":2,"emergency":3,"superseded":4}.get(event.get("kind"),0),
+            event.get("sourceId")==KEY)
+
+def event_name(event):
+    if event.get("sourceId")=="notice:koda":
+        from koda16 import NAME as koda_name
+        return koda_name
+    return NAME
 
 def emergency_data(region,event,now):
     from data_engine import envelope
@@ -142,7 +157,7 @@ def emergency_data(region,event,now):
     # A generated minimal description, not copied channel text or schedule.
     notice={"kind":"emergency","scope":"region","publishedAt":event["publishedAt"],
             "text":"Екстрені відключення. Графіки не діють."}
-    data=envelope(region,NAME,{},datetime.fromtimestamp(event["publishedAt"],KYIV),now,notice,KEY)
+    data=envelope(region,event_name(event),{},datetime.fromtimestamp(event["publishedAt"],KYIV),now,notice,event["sourceId"])
     data["operationalEvent"]=event
     return data
 

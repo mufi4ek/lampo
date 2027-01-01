@@ -51,3 +51,11 @@ test("same event still orders real schedule timestamps",()=>{
  const a=event("restored",502,now-7200000),b={...data,operationalEvent:a.operationalEvent};
  assert.equal(accept(b,a),b);assert.throws(()=>accept(a,b));
 });
+test("official oblast RSS accepts only exact provenance and conservative same-second order",()=>{
+ const a=event("emergency",501,now-3600000),b=event("restored",123,now-3600000);
+ b.operationalEvent={...b.operationalEvent,sourceId:"notice:koda",url:"https://koda.gov.ua/?p=123"};
+ assert.equal(accept(b,data),b);
+ assert.throws(()=>accept(b,a));
+ assert.equal(accept(a,b),a);
+ assert.throws(()=>accept({...b,operationalEvent:{...b.operationalEvent,url:"https://evil.example/?p=123"}},data));
+});
