@@ -74,6 +74,7 @@ async def refresh(session,region,op,monitor=None):
     started=time.monotonic()
     now=now_kyiv()
     def remaining():return max(0,105-(time.monotonic()-started))
+    from collector_policy14 import official_budget
     previous=read(region)
     candidates=[]
     import operational_events as events
@@ -158,11 +159,12 @@ async def refresh(session,region,op,monitor=None):
     def complete(data):
         return confirmed_suspension(data,now) or complete_operator_day(data,op.groups,now,previous)
     for key,name,url in data_engine.sources(region):
-        if remaining()<3:break
+        budget=official_budget(region,remaining(),25)
+        if budget<3:break
         if not SOURCE_BREAKER.allowed(region,key):continue
         start(key)
         try:
-            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),min(45,remaining()))
+            data=await asyncio.wait_for(data_engine.fetch(session,region,key,url,op.groups,now),budget)
             data=observation_stamp(data,previous,now)
             reason=reject(data)
             if not reason and not complete(data):reason="incomplete_coverage"
@@ -175,7 +177,8 @@ async def refresh(session,region,op,monitor=None):
             LOG.info("%s: %s unavailable (%s)",region,name,error_code(exc))
     if region not in ("crimea","sevastopol") and not any(complete(d) for d in candidates):
         for i,src in enumerate(op.sources):
-            if remaining()<3:break
+            budget=official_budget(region,remaining(),20)
+            if budget<3:break
             if isinstance(src,AddressSource) or not data_engine.regional_provider(src,region):continue
             key="operator:"+str(i)
             if data_engine.policy_blocked_hosts(src):
@@ -183,7 +186,7 @@ async def refresh(session,region,op,monitor=None):
             if not SOURCE_BREAKER.allowed(region,key):continue
             start(key)
             try:
-                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),min(45,remaining()))
+                result=await asyncio.wait_for(src.fetch(Fetcher(session,src.hosts),now),budget)
                 data=normalize(region,result,op.name+" · "+src.name,now)
                 data=constrain_groups(data,region,op.groups)
                 data=observation_stamp(data,previous,now)
@@ -232,14 +235,15 @@ async def refresh(session,region,op,monitor=None):
     return False
 
 async def collector(app):
-    # Independent per-region tasks; only three simultaneous network requests.
-    gate=asyncio.Semaphore(3)
+    # Three regional refreshes at once; Kyiv has an independent reserved lane.
+    from collector_policy14 import CollectorLanes
+    lanes=CollectorLanes()
     async def one(region,op):
         # Distribute the initial burst and prevent identical poll phases.
         await asyncio.sleep(random.uniform(0,12))
         while True:
             try:
-                async with gate:
+                async with lanes.gate_for(region):
                     app["monitor"].start(region,REGION)
                     await asyncio.wait_for(refresh(app["session"],region,op,app["monitor"]),120)
             except Exception as exc:

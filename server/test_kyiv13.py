@@ -93,9 +93,9 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             return group_data("kyiv",url.rsplit("/",1)[1][:-5])
         with patch("kyiv13.read_public",new=AsyncMock(side_effect=read)) as mock:
             self.assertEqual((await fetch(None,"kyiv",NOW))["sourceId"],SOURCE_ID)
-            self.assertEqual(mock.await_count,61)
-            await fetch(None,"kyiv",NOW)
             self.assertEqual(mock.await_count,62)
+            await fetch(None,"kyiv",NOW)
+            self.assertEqual(mock.await_count,63)
     async def test_fallback_integration_and_emergency_signal(self):
         with patch("feeds.fetch_legacy_mirror",new=AsyncMock(side_effect=ValueError("missing timestamp"))),patch("kyiv13.fetch",new=AsyncMock(return_value=plan("kyiv-region"))) as f:
             self.assertEqual((await fetch_mirror(None,"kyiv-region",NOW))["sourceId"],SOURCE_ID)

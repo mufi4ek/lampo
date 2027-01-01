@@ -23,6 +23,7 @@ MAX_GROUP=16*1024
 MAX_AGE=86400
 CACHE=OrderedDict()
 GATES=weakref.WeakKeyDictionary()
+BACKOFF=weakref.WeakKeyDictionary()
 # Explicit slot meanings documented by the dataset.
 SLOT={0:"11",1:"22",2:"21",3:"12"}
 
@@ -114,6 +115,19 @@ def combine(region,plans,now):
             "publicationKind":"published","fact":{"update":datetime.fromtimestamp(current,KYIV).strftime(STAMP),"data":days},
             "dayPublications":publications,"attention":None,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
 
+def check_backoff():
+    loop=asyncio.get_running_loop()
+    if loop.time()<BACKOFF.get(loop,0):reject("svitlobot_backoff")
+
+def http_failure(status,headers):
+    from data_engine import SourceRejected,retry_delay
+    delay=retry_delay(headers.get("Retry-After"))
+    if status in (403,429,503):
+        loop=asyncio.get_running_loop()
+        delay=max(delay,{403:900,429:60,503:60}[status])
+        BACKOFF[loop]=max(BACKOFF.get(loop,0),loop.time()+delay)
+    return SourceRejected("http_"+str(status),delay)
+
 async def read_public(session,url):
     # Published GitHub dataset explicitly allows automated use. Never request
     # the separate restricted map API, arbitrary URLs, or redirects.
@@ -121,9 +135,12 @@ async def read_public(session,url):
     if url!=INDEX and url not in allowed:reject("unknown_source")
     limit=MAX_INDEX if url==INDEX else MAX_GROUP
     gate=GATES.setdefault(asyncio.get_running_loop(),asyncio.Semaphore(5))
+    from data_engine import AGENT
     async with gate:
-        async with session.get(url,headers={"User-Agent":"LampoDataEngine/0.13 (+https://github.com/mufi4ek/lampo)","Accept":"application/json"},allow_redirects=False) as response:
-            if response.status!=200:reject("http_"+str(response.status))
+        check_backoff()
+        async with session.get(url,headers={"User-Agent":AGENT,"Accept":"application/json"},allow_redirects=False) as response:
+            if response.status!=200:
+                raise http_failure(response.status,response.headers)
             data=bytearray()
             async for chunk in response.content.iter_chunked(8192):
                 data.extend(chunk)
@@ -131,11 +148,12 @@ async def read_public(session,url):
     try:return json.loads(data)
     except (ValueError,RecursionError):reject("invalid_svitlobot_json")
 
-async def fetch(session,region,now):
+async def _snapshot(session,region,now):
     if region not in REGIONS:reject("unknown_region")
     now=now.astimezone(KYIV)
     upstream,groups=REGIONS[region]
     versions=index_rows(await read_public(session,INDEX),region,now)
+    changed=any((region,g,versions[g],now.date()) not in CACHE for g in groups)
     async def one(group):
         key=(region,group,versions[group],now.date())
         hit=CACHE.get(key)
@@ -152,8 +170,21 @@ async def fetch(session,region,now):
         return group,plan
     # Cancel outstanding requests on any invalid member or caller timeout.
     tasks=[asyncio.create_task(one(g)) for g in groups]
-    try:return combine(region,dict(await asyncio.gather(*tasks)),now)
+    try:
+        plans=dict(await asyncio.gather(*tasks))
+        if changed and index_rows(await read_public(session,INDEX),region,now)!=versions:
+            reject("svitlobot_snapshot_changed")
+        return combine(region,plans,now)
     finally:
         for task in tasks:
             if not task.done():task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
+
+
+async def fetch(session,region,now):
+    """Retry a concurrent publication once, never retry a denied request here."""
+    from data_engine import SourceRejected
+    for attempt in range(2):
+        try:return await _snapshot(session,region,now)
+        except SourceRejected as exc:
+            if exc.code!="svitlobot_snapshot_changed" or attempt:raise

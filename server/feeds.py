@@ -85,7 +85,12 @@ def convert(region, raw, now):
 
 async def fetch_legacy_mirror(session,region,now):
     url=FEEDS[region][0]
+    priority=region in ("kyiv","kyiv-region")
+    if priority:
+        from kyiv13 import check_backoff,http_failure
+        check_backoff()
     async with session.get(url,headers={"User-Agent":"Lampo/0.5 (+https://github.com/mufi4ek/lampo)","Accept":"application/json"},allow_redirects=False) as response:
+        if priority and response.status!=200:raise http_failure(response.status,response.headers)
         response.raise_for_status()
         chunks=bytearray()
         async for chunk in response.content.iter_chunked(16384):
@@ -113,7 +118,7 @@ async def fetch_mirror(session,region,now):
             groups=kyiv13.REGIONS[region][1]
             if coverage(candidate,groups,now)==48*len(groups):return candidate
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError) as exc:
-        if isinstance(exc,SourceRejected) and exc.code=="mirror_operational_uncertain":raise
+        if isinstance(exc,SourceRejected) and exc.code in ("mirror_operational_uncertain","http_403","http_429","http_503","svitlobot_backoff"):raise
     try:return await kyiv13.fetch(session,region,now)
     except (ValueError,OSError,TimeoutError,aiohttp.ClientError):
         if legacy is not None:return legacy

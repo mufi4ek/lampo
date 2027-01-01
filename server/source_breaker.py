@@ -15,7 +15,7 @@ class SourceBreaker:
         """Ordinary publication gaps should not open the transport circuit."""
         if reason in {"","incomplete_coverage","missing_today","missing_timestamp",
                       "older_than_cache","official_emergency_active","schedule_not_published","before_operational_transition","stale_svitlobot_publication","incomplete_svitlobot_today",
-                      "mirror_operational_uncertain","svitlobot_snapshot_changed"}:
+                      "mirror_operational_uncertain","svitlobot_snapshot_changed","official_scope_uncertain"}:
             self.success(region,source)
         else:
             self.failure(region,source)

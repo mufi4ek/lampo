@@ -30,14 +30,14 @@ jobs:
         run: node --test pwa/tests/*.mjs
       - name: Package reviewed server source
         run: |
-          tar --exclude=__pycache__ -czf lampo-data-engine-0.13.tar.gz server
-          sha256sum lampo-data-engine-0.13.tar.gz > lampo-data-engine-0.13.tar.gz.sha256
+          tar --exclude=__pycache__ -czf lampo-data-engine-0.14.tar.gz server
+          sha256sum lampo-data-engine-0.14.tar.gz > lampo-data-engine-0.14.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Lampo-Data-Engine-server
           path: |
-            lampo-data-engine-0.13.tar.gz
-            lampo-data-engine-0.13.tar.gz.sha256
+            lampo-data-engine-0.14.tar.gz
+            lampo-data-engine-0.14.tar.gz.sha256
   live-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.live_probe
     runs-on: ubuntu-24.04
