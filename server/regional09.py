@@ -306,6 +306,5 @@ def parse_poltava(today,tomorrow,groups,now):
         if rows:days[day_key(day)]=rows;stamps[day_key(day)]=stamp
     key=day_key(now.date())
     if key not in days:reject("schedule_not_published")
-    data=envelope("poltava-oe",SOURCES["poltava-oe"][1],days,max(stamps.values()),now,source_id="engine:poltava")
-    data["dayPublications"]={k:{"kind":"published","publishedAt":int(v.timestamp())} for k,v in stamps.items()}
-    return data
+    from data_engine import dated_envelope
+    return dated_envelope("poltava-oe",SOURCES["poltava-oe"][1],days,stamps,now,source_id="engine:poltava")

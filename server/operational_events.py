@@ -159,5 +159,6 @@ def barrier(event,data):
         return ""
     notice=data.get("operationalNotice") or {}
     if notice.get("publishedAt",0)>event["publishedAt"]:return ""
-    if notice.get("kind")=="emergency" or timestamp(data)<event["publishedAt"]:return "before_operational_transition"
+    if (notice.get("kind")=="emergency" or data.get("publicationKind")=="observed"
+        or timestamp(data)<event["publishedAt"]):return "before_operational_transition"
     return ""

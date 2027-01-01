@@ -1,7 +1,7 @@
 """Validated schedule selection and conflict reporting; never invent missing slots."""
 from datetime import timedelta
 from itertools import combinations
-from normalize import timestamp
+from normalize import timestamp, day_publication
 from reliability import confirmed_suspension
 
 MAX_GROUPS=300
@@ -28,6 +28,14 @@ def validate(data,region,groups,now):
                 if hour not in HOURS:return "invalid_hour"
                 if not isinstance(value,str) or (value not in STATES and value!="unknown" and not (len(value)==3 and value[0]=="s" and all(c in "0123" for c in value[1:]))):
                     return "invalid_state"
+    publications=data.get("dayPublications")
+    if publications is not None:
+        if not isinstance(publications,dict) or set(publications)-set(days):return "invalid_day_publication"
+        for key,row in publications.items():
+            if not isinstance(row,dict) or row.get("kind") not in ("published","observed"):return "invalid_day_publication"
+            if row["kind"]=="published":
+                stamp=row.get("publishedAt")
+                if type(stamp) is not int or not -300<=now.timestamp()-stamp<86400:return "invalid_day_publication"
     if not days and not confirmed_suspension(data,now):return "missing_today"
     return ""
 
@@ -40,11 +48,12 @@ def identity(data):
 def compare(a,b,groups,now):
     """Only compare same publication version; newer revisions may legitimately disagree."""
     from data_engine import day_key,half_pair
-    if timestamp(a)!=timestamp(b) or not timestamp(a):return 0,0
     if confirmed_suspension(a,now) or confirmed_suspension(b,now):return 0,0
     known=conflict=0
     for day in (now.date(),now.date()+timedelta(days=1)):
         key=day_key(day)
+        at,ak=day_publication(a,key);bt,bk=day_publication(b,key)
+        if not at or at!=bt or ak!=bk or ak!="published":continue
         left=a["fact"]["data"].get(key,{})
         right=b["fact"]["data"].get(key,{})
         for g in groups:

@@ -36,6 +36,8 @@ def constrain_groups(data, region, groups):
     for day,values in list(days.items()):
         days[day]={g:h for g,h in values.items() if g in allowed}
         if not days[day]:del days[day]
+    if isinstance(data.get("dayPublications"),dict):
+        data["dayPublications"]={k:v for k,v in data["dayPublications"].items() if k in days}
     return data
 
 def convert(region, raw, now):

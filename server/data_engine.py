@@ -9,14 +9,14 @@ import time
 from datetime import datetime, date, timedelta, time as midnight
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
-from normalize import KYIV, STAMP, timestamp, has_today, should_replace
+from normalize import KYIV, STAMP, timestamp, has_today, should_replace, day_publication
 from reliability import confirmed_suspension, notice_suspends
 import regional_adapters as regional
 import regional09
 from adaptive_decoder import decode, decode_all
 from source_registry import DTEK, sources, get as source_spec
 
-VERSION = "0.9"
+VERSION = "0.10"
 AGENT = f"LampoDataEngine/{VERSION} (+https://github.com/mufi4ek/lampo)"
 STATES = {"yes":"11","no":"22","first":"21","second":"12","maybe":"33","mfirst":"31","msecond":"13"}
 MAX_BYTES = 2 * 1024 * 1024
@@ -46,6 +46,16 @@ def envelope(region, source, days, update, now, notice=None, source_id="engine:d
             "operationalNotice":notice,"lastUpdateStatus":{"ok":True,"status":"parsed"}}
     if day_key(now.date()) not in days and not confirmed_suspension(data,now):
         raise SourceRejected("missing_today")
+    return data
+
+def dated_envelope(region,source,days,publications,now,source_id):
+    """Independent publication clocks: tomorrow never refreshes today."""
+    today=day_key(now.date())
+    if today not in days or today not in publications:
+        raise SourceRejected("missing_today")
+    data=envelope(region,source,days,publications[today],now,source_id=source_id)
+    data["dayPublications"]={k:{"kind":"published","publishedAt":int(v.timestamp())}
+                             for k,v in publications.items() if k in days}
     return data
 
 def hours(cells):
@@ -292,6 +302,13 @@ def candidate_error(data,previous,now):
         if previous and effective_stamp(previous)>effective_stamp(data):
             return "older_than_cache"
     elif not should_replace(previous,data,now):return "older_than_cache"
+    if not emergency and previous:
+        for day in (now.date(),now.date()+timedelta(days=1)):
+            key=day_key(day)
+            a,ak=day_publication(previous,key)
+            b,bk=day_publication(data,key)
+            if ak==bk=="published" and a and b and b<a:
+                return "older_than_cache"
     if prior_emergency and not emergency and stamp<effective_stamp(previous):
         return "older_than_cache"
     return ""
@@ -316,6 +333,7 @@ def rank_candidates(candidates,groups,now,previous):
         return True
     def score(data):
         return (confirmed_suspension(data,now),coverage(data,groups,now)==48*len(groups),
-                coverage(data,groups,now),data.get("sourceKind")=="operator",timestamp(data))
+                coverage(data,groups,now),data.get("sourceOrigin")=="official",timestamp(data),
+                day_publication(data,dates[1])[0])
     return sorted((d for d in candidates if not candidate_error(d,previous,now) and preserves(d) and (confirmed_suspension(d,now) or coverage(d,groups,now)>0)),key=score,reverse=True)
 

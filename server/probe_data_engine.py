@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 import aiohttp
 import data_engine
+from adaptive_core import validate
 from normalize import KYIV
 from reliability import status_summary
 from regional_adapters import SOURCES
@@ -29,7 +30,7 @@ async def probe(region,session):
         now=datetime.now(KYIV)
         data=observation_stamp(data,None,now)
         data["checkedAt"]=int(now.timestamp())
-        reason=data_engine.candidate_error(data,None,now)
+        reason=validate(data,region,groups,now) or data_engine.candidate_error(data,None,now)
         if reason:raise data_engine.SourceRejected(reason)
         out.update(result="usable",publication=data["fact"]["update"],dataStatus=status_summary(data,groups,now))
     except data_engine.SourceRejected as exc:

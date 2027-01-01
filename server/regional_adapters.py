@@ -73,7 +73,7 @@ def mk_times(raw):
     return registry
 
 def parse_mykolaiv(raw,queues,times,now):
-    from data_engine import day_key,hours,envelope
+    from data_engine import day_key,hours,dated_envelope
     now=now.astimezone(KYIV)
     days={}; publications={}
     records=parse_json(raw,list)
@@ -121,7 +121,7 @@ def parse_mykolaiv(raw,queues,times,now):
             if isinstance(exc,SourceRejected):raise
             reject("invalid_mykolaiv_payload")
     if not publications:reject("schedule_not_published")
-    return envelope("mykolaiv-oe",SOURCES["mykolaiv-oe"][1],days,max(publications.values()),now,source_id="engine:mykolaiv")
+    return dated_envelope("mykolaiv-oe",SOURCES["mykolaiv-oe"][1],days,publications,now,source_id="engine:mykolaiv")
 
 class Text(HTMLParser):
     def __init__(self):
@@ -182,17 +182,17 @@ def lv_day(raw,identifier,day,groups,now):
     return out,published
 
 def parse_lviv(today,tomorrow,groups,now):
-    from data_engine import day_key,envelope
-    now=now.astimezone(KYIV);days={};updates=[]
+    from data_engine import day_key,dated_envelope
+    now=now.astimezone(KYIV);days={};updates={}
     for raw,identifier,day in ((today,238,now.date()),(tomorrow,256,now.date()+timedelta(days=1))):
         if raw is None:continue
         try:out,stamp=lv_day(raw,identifier,day,set(groups),now)
         except ValueError:
             if identifier==238:raise
             continue
-        if out:days[day_key(day)]=out;updates.append(stamp)
+        if out:days[day_key(day)]=out;updates[day_key(day)]=stamp
     if not updates:reject("schedule_not_published")
-    return envelope("lviv-oe",SOURCES["lviv-oe"][1],days,max(updates),now,source_id="engine:lviv")
+    return dated_envelope("lviv-oe",SOURCES["lviv-oe"][1],days,updates,now,source_id="engine:lviv")
 
 
 class CVPage(HTMLParser):
@@ -251,14 +251,14 @@ def cv_day(page,day,groups,now):
     return out,published
 
 def parse_chernivtsi(today,tomorrow,groups,now):
-    from data_engine import day_key,envelope
-    now=now.astimezone(KYIV);days={};updates=[]
+    from data_engine import day_key,dated_envelope
+    now=now.astimezone(KYIV);days={};updates={}
     for page,day in ((today,now.date()),(tomorrow,now.date()+timedelta(days=1))):
         if page is None:continue
         try:rows,stamp=cv_day(page,day,groups,now)
         except ValueError:
             if day==now.date():raise
             continue
-        days[day_key(day)]=rows;updates.append(stamp)
+        days[day_key(day)]=rows;updates[day_key(day)]=stamp
     if not updates:reject("schedule_not_published")
-    return envelope("chernivtsi-oe",SOURCES["chernivtsi-oe"][1],days,max(updates),now,source_id="engine:chernivtsi")
+    return dated_envelope("chernivtsi-oe",SOURCES["chernivtsi-oe"][1],days,updates,now,source_id="engine:chernivtsi")
